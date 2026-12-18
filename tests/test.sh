@@ -1,0 +1,68 @@
+#!/usr/bin/env bash
+# End-to-end check of setup.sh and bin/vault-sync in a throwaway HOME with a local bare "origin".
+# Never touches the real home folder: HOME points into a temp dir, notify-send is stubbed.
+R="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
+export HOME=$T/home GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t
+mkdir -p "$HOME" "$T/bin"
+printf '#!/bin/sh\necho "$@" >> "%s/notify.log"\n' "$T" > "$T/bin/notify-send"; chmod +x "$T/bin/notify-send"
+export PATH=$T/bin:$PATH
+V="$HOME/My Vault & Co"; O=$T/origin.git; S="$HOME/.local/bin/vault-sync"
+git init -q --bare -b main "$O"
+fails=0
+ok() { if [ "$2" = 0 ]; then echo "ok    $1"; else echo "WRONG $1"; fails=$((fails + 1)); fi; }
+remote_has() { git -C "$O" ls-tree -r --name-only main | grep -qx "$1"; }
+
+"$R/setup.sh" --vault "$V" --remote "$O" --no-timer >/dev/null; ok "setup: exit 0" $?
+[ -f "$V/Home.md" ] && [ -f "$V/Work/Decisions/Decision log.md" ]; ok "setup: skeleton copied" $?
+remote_has Home.md; ok "setup: vault on the remote" $?
+! remote_has Personal/README.md; ok "setup: Personal/ never on the remote" $?
+grep -qxF "My vault is at: $V" "$HOME/.claude/skills/business-vault/SKILL.md"; ok "setup: skill names the vault (space and & kept)" $?
+grep -qF "VAULT_DIR=$V\"" "$HOME/.config/systemd/user/vault-sync.service"; ok "setup: service names the vault" $?
+[ -x "$S" ]; ok "setup: sync script installed" $?
+(cd "$V" && python3 -I .tools/check-links.py >/dev/null); ok "skeleton: every link resolves" $?
+
+echo 'local edit' >> "$V/Home.md"
+"$R/setup.sh" --vault "$V" --no-timer >/dev/null; ok "setup again: exit 0" $?
+grep -q 'local edit' "$V/Home.md"; ok "setup again: existing vault kept" $?
+for b in ship vault-brief; do [ -x "$HOME/.local/bin/$b" ] || false; done; ok "setup: ship and vault-brief installed" $?
+grep -q guard-git.py "$HOME/.claude/settings.json"; ok "setup: guard hook registered" $?
+[ -f "$HOME/.config/business-ai/ship-policy" ]; ok "setup: ship policy placed" $?
+grep -qF 'AGENT_CMD=claude -p"' "$HOME/.config/systemd/user/vault-brief.service"; ok "setup: brief service names the agent" $?
+printf '#!/bin/sh\n' > "$T/bin/claude"; chmod +x "$T/bin/claude"; "$R/setup.sh" --vault "$V" --no-timer >/dev/null 2>&1
+grep -qF "PATH=$T/bin:" "$HOME/.config/systemd/user/vault-brief.service"; ok "setup: brief service PATH holds the agent's folder" $?
+git init -q --bare "$T/other.git"
+! "$R/setup.sh" --vault "$V" --remote "$T/other.git" --no-timer >/dev/null 2>&1; ok "setup: refuses to change an existing origin" $?
+[ "$(git -C "$V" remote get-url origin)" = "$O" ]; ok "setup: origin unchanged" $?
+H2=$T/h2; mkdir -p "$H2/.claude/skills" "$T/linked"; echo mine > "$T/linked/SKILL.md"; ln -s "$T/linked" "$H2/.claude/skills/business-vault"
+! HOME=$H2 "$R/setup.sh" --vault "$H2/v" --no-timer --no-hook >/dev/null 2>&1; ok "setup: refuses a linked skill" $?
+[ "$(cat "$T/linked/SKILL.md")" = mine ]; ok "setup: linked skill untouched" $?
+[ ! -e "$H2/v" ]; ok "setup: refused before creating the vault" $?
+mkdir -p "$T/full"; echo x > "$T/full/a.txt"
+! "$R/setup.sh" --vault "$T/full" --no-timer >/dev/null 2>&1; ok "setup: refuses a non-empty folder without Home.md" $?
+
+echo 'clean note' > "$V/Work/note.md"
+VAULT_DIR="$V" "$S" 2>/dev/null; ok "sync: clean change exit 0" $?
+remote_has Work/note.md; ok "sync: change reached the remote" $?
+echo 'secret' > "$V/Personal/private.md"; VAULT_DIR="$V" "$S" 2>/dev/null
+! remote_has Personal/private.md; ok "sync: Personal/ stays local" $?
+
+echo "key = AKIA$(printf 'A%.0s' {1..16})" > "$V/leak.md"
+VAULT_DIR="$V" "$S" 2>"$T/err"; [ $? = 1 ]; ok "secret: exit 1" $?
+! remote_has leak.md; ok "secret: not on the remote" $?
+! grep -q AKIA "$T/err" "$T/notify.log" 2>/dev/null; ok "secret: value never printed" $?
+rm "$V/leak.md"
+
+echo '[[No such note]]' > "$V/Work/broken.md"
+VAULT_DIR="$V" "$S" 2>/dev/null; ok "broken link does not block (exit 0)" $?
+grep -q 'broken links' "$T/notify.log"; ok "broken link notifies" $?
+
+L="$HOME/local-only"; "$R/setup.sh" --vault "$L" --no-timer >/dev/null
+echo n > "$L/Work/n.md"; VAULT_DIR="$L" "$S" 2>/dev/null; ok "sync without a remote: exit 0" $?
+[ -z "$(git -C "$L" status --porcelain)" ]; ok "sync without a remote: committed" $?
+E=$T/empty.git; git init -q --bare -b main "$E"; git -C "$L" remote add origin "$E"
+echo m > "$L/Work/m.md"; VAULT_DIR="$L" "$S" 2>/dev/null; ok "sync to a remote added later (empty): exit 0" $?
+git -C "$E" ls-tree -r --name-only main | grep -qx Work/m.md; ok "sync to an empty remote: pushed" $?
+echo m2 >> "$L/Work/m.md"; VAULT_DIR="$L" "$S" 2>/dev/null; ok "sync again (now tracked): exit 0" $?
+[ "$(git -C "$E" rev-parse main)" = "$(git -C "$L" rev-parse HEAD)" ]; ok "sync again: remote up to date" $?
+[ $fails = 0 ] && echo "all passed" || { echo "$fails failed"; exit 1; }

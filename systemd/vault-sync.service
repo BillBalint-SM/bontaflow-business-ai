@@ -1,0 +1,7 @@
+[Unit]
+Description=Sync the business vault with its git remote
+
+[Service]
+Type=oneshot
+Environment="VAULT_DIR={{VAULT_DIR}}"
+ExecStart=%h/.local/bin/vault-sync

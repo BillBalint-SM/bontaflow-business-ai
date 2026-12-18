@@ -1,0 +1,34 @@
+#!/usr/bin/env bash
+# Timed sync of an Obsidian business vault with its git remote: commit, pull --rebase, push, then the link check.
+# Usage: vault-sync [VAULT_DIR]   (or set VAULT_DIR). Without a remote it only commits.
+set -euo pipefail
+cd "${1:-${VAULT_DIR:?set VAULT_DIR or pass the vault folder}}"
+notify() { command -v notify-send >/dev/null && notify-send -u critical "$1" "$2" || true; }
+git add -A
+# Secret filter: never commit obvious secrets (shortcut: regex list, not gitleaks; extend when a new key type appears).
+pat='-----BEGIN [A-Z ]*PRIVATE KEY-----|AKIA[0-9A-Z]{16}|gh[pousr]_[A-Za-z0-9]{36,}|github_pat_|xox[baprs]-|AIza[0-9A-Za-z_-]{35}|sk-[A-Za-z0-9_-]{20,}|sk-ant-|[Pp][Aa][Ss][Ss][Ww][Oo][Rr][Dd][[:space:]]*[:=][[:space:]]*[^[:space:]]{6,}'
+hits=$(git -c core.quotepath=off diff --cached -U0 --no-color | awk '/^\+\+\+ /{f=substr($0,7);next} /^\+/{print f "\t" substr($0,2)}' | grep -E -e "$pat" | cut -f1 | sort -u | tr '\n' ' ' || true)
+if [ -n "$hits" ]; then
+  git reset -q
+  echo "vault sync: possible secret in: $hits- not committed" >&2
+  notify "Vault: possible secret" "Not committed. Files: $hits"
+  exit 1
+fi
+git diff --cached --quiet || git commit -q -m "Vault sync $(date '+%Y-%m-%d %H:%M')"
+if git remote get-url origin >/dev/null 2>&1; then
+  branch="$(git branch --show-current)"
+  # Other machines or cloud agents may push too: rebase on theirs; on a conflict stop and leave it for the owner.
+  # An empty remote (no such branch yet) has nothing to rebase on: the first push creates it.
+  if git ls-remote --exit-code --heads origin "$branch" >/dev/null && ! git pull -q --rebase --autostash origin "$branch"; then
+    git rebase --abort 2>/dev/null || true
+    echo "vault sync: pull failed (conflict or no access), not pushed" >&2
+    notify "Vault: sync stopped" "Pull failed (conflict or no access); not pushed, local commits wait. See $PWD."
+    exit 1
+  fi
+  git push -q -u origin "$branch"
+fi
+# Link check after the push: report, never block the backup.
+if ! out=$(python3 -I .tools/check-links.py); then
+  echo "vault sync: broken links: $out" >&2
+  notify "Vault: broken links" "$out"
+fi

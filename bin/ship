@@ -1,0 +1,54 @@
+#!/usr/bin/env bash
+# Ship the current branch of a git repo: run its check, push, open a pull request, and merge when allowed.
+# Usage (inside the repo, on a branch other than main, with a clean tree):
+#   ship            push and open the pull request only
+#   ship --auto     also merge, but only if every changed file matches this repo's line in the ship policy
+#   ship --merge    also merge; for changes the owner approved (record the approval in the vault's Approval log)
+# Check: the one-line command in .ship-check at the repo root, if that file exists.
+# Policy: ${SHIP_POLICY:-~/.config/business-ai/ship-policy}, lines "<repo folder name> <extended regex of paths>".
+# Exit 3: refused, nothing pushed.
+set -euo pipefail
+mode="${1:-}"
+case "$mode" in ""|--auto|--merge) ;; *) sed -n 2,9p "$0"; exit 2 ;; esac
+refuse() { echo "ship: refused: $1" >&2; exit 3; }
+root="$(git rev-parse --show-toplevel)"; cd "$root"
+# The repo's name is its main folder's, also from a linked worktree (whose own folder has another name).
+repo="$(basename "$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")")"
+branch="$(git branch --show-current)"
+[ -n "$branch" ] && [ "$branch" != main ] && [ "$branch" != master ] || refuse "ship from a branch, not ${branch:-a detached HEAD}"
+[ -z "$(git status --porcelain)" ] || refuse "the tree has uncommitted changes"
+git fetch -q origin
+base="origin/$(git symbolic-ref -q --short refs/remotes/origin/HEAD 2>/dev/null | sed 's|^origin/||' || echo main)"
+git rev-parse -q --verify "$base" >/dev/null || base=origin/main
+# --no-renames: a moved file counts under its old path too, so a move cannot slip out of the policy scope.
+files="$(git diff --name-only --no-renames "$base"...HEAD)"
+[ -n "$files" ] || refuse "no change against $base"
+
+if [ "$mode" = --auto ]; then
+  policy="${SHIP_POLICY:-$HOME/.config/business-ai/ship-policy}"
+  allow="$( [ -f "$policy" ] && awk -v r="$repo" '$1 == r { $1 = ""; sub(/^ /, ""); print; exit }' "$policy" || true)"
+  [ -n "$allow" ] || refuse "no line for $repo in $policy; ask the owner and use --merge"
+  bad="$(grep -Ev -e "$allow" <<<"$files" || true)"
+  [ -z "$bad" ] || refuse "outside the auto scope: $(tr '\n' ' ' <<<"$bad")- ask the owner and use --merge"
+fi
+
+if [ -f .ship-check ]; then
+  echo "== check: $(cat .ship-check)"
+  bash -c "$(cat .ship-check)" || refuse "the check failed"
+fi
+
+echo "== push $branch"
+git push -q -u origin "$branch"
+if ! gh pr view "$branch" --json url -q .url 2>/dev/null; then
+  gh pr create --fill --base "${base#origin/}" --head "$branch"
+fi
+if [ -n "$mode" ]; then
+  echo "== merge"
+  gh pr merge "$branch" --merge
+  # In a linked worktree the base branch is checked out elsewhere: only fetch; the worktree is the owner's to remove.
+  if [ "$(git rev-parse --absolute-git-dir)" = "$(git rev-parse --path-format=absolute --git-common-dir)" ]; then
+    git switch -q "${base#origin/}" && git pull -q --ff-only
+  else
+    git fetch -q origin
+  fi
+fi

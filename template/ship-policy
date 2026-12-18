@@ -1,0 +1,5 @@
+# Ship policy: which changes `ship --auto` may merge without asking the owner.
+# One line per repo: <repo folder name> <extended regex every changed path must match>.
+# A repo with no line here never merges automatically; `ship --merge` needs the owner's yes.
+# Example: docs and the readme of the repo in ~/code/website merge on their own.
+# website ^(docs/|README\.md$)

@@ -1,0 +1,92 @@
+#!/usr/bin/env bash
+# Sets up the business vault system for the current user (Linux, Claude Code). Safe to run again.
+# Usage: ./setup.sh --vault DIR [--remote GIT_URL] [--agent-cmd CMD] [--no-timer] [--no-hook]
+#   --agent-cmd: one-shot agent command that reads a prompt on stdin (default: "claude -p"), used by the daily brief.
+set -euo pipefail
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+vault="" remote="" timer=1 hook=1 agent="claude -p"
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --vault) vault="${2:?--vault needs a folder}"; shift 2 ;;
+    --remote) remote="${2:?--remote needs a git URL}"; shift 2 ;;
+    --agent-cmd) agent="${2:?--agent-cmd needs a command}"; shift 2 ;;
+    --no-timer) timer=0; shift ;;
+    --no-hook) hook=0; shift ;;
+    -h|--help) sed -n 2,4p "$0"; exit 0 ;;
+    *) echo "setup: unknown option $1" >&2; exit 2 ;;
+  esac
+done
+[ -n "$vault" ] || { echo "setup: --vault DIR is required" >&2; exit 2; }
+for c in git python3; do command -v "$c" >/dev/null || { echo "setup: $c is missing" >&2; exit 1; }; done
+# Refuse before anything is created or pushed. A linked skill belongs to another checkout: never write through it.
+skill="$HOME/.claude/skills/business-vault"
+if [ -L "$skill" ] || [ -L "$skill/SKILL.md" ]; then echo "setup: $skill is a link; refusing to overwrite it" >&2; exit 1; fi
+mkdir -p "$vault"; vault="$(cd "$vault" && pwd)"
+# The timer runs without the login shell's PATH: put the agent's own folder on the brief service's PATH.
+agent_bin="$(command -v "${agent%% *}" || true)"
+[ -n "$agent_bin" ] || echo "setup: warning: '${agent%% *}' not found; the daily brief will fail until it is installed" >&2
+agent_dir="$(dirname "${agent_bin:-/usr/bin/x}")"
+fill() { python3 -I "$here/lib/fill.py" "$1" "$vault" "$agent" "$agent_dir"; }
+
+# 1. Vault: copy the skeleton into a new or empty folder; an existing vault (Home.md present) is kept as it is.
+if [ -f "$vault/Home.md" ]; then
+  echo "vault: $vault already set up, kept"
+elif [ -n "$(ls -A "$vault")" ]; then
+  echo "setup: $vault is not empty and has no Home.md; refusing to write into it" >&2; exit 1
+else
+  cp -r "$here/template/vault/." "$vault/"
+  echo "vault: skeleton copied to $vault"
+fi
+if [ ! -d "$vault/.git" ]; then
+  git -C "$vault" init -q -b main
+  git -C "$vault" add -A && git -C "$vault" commit -q -m "Start vault"
+  echo "vault: git repo started"
+fi
+if [ -n "$remote" ]; then
+  if cur=$(git -C "$vault" remote get-url origin 2>/dev/null); then
+    [ "$cur" = "$remote" ] || { echo "setup: $vault already syncs to $cur; refusing to change it" >&2; exit 1; }
+  else
+    git -C "$vault" remote add origin "$remote"
+  fi
+  git -C "$vault" push -q -u origin main || { echo "setup: could not push to $remote (does it exist, empty, with your access?); fix it and run setup again" >&2; exit 1; }
+  echo "vault: pushed to $remote"
+fi
+
+# 2. Agent skill (Claude Code). An earlier, different copy is kept as SKILL.md.bak.
+mkdir -p "$skill"
+new="$(fill "$here/template/skill/SKILL.md")"
+if [ -f "$skill/SKILL.md" ] && [ "$(cat "$skill/SKILL.md")" != "$new" ]; then cp "$skill/SKILL.md" "$skill/SKILL.md.bak"; fi
+printf '%s\n' "$new" > "$skill/SKILL.md"; echo "skill: $skill/SKILL.md"
+
+# 3. Scripts and timers: 5-minute sync, daily brief at 07:00.
+mkdir -p "$HOME/.local/bin"
+for b in vault-sync vault-brief ship; do install -m 755 "$here/bin/$b" "$HOME/.local/bin/$b"; done
+units="$HOME/.config/systemd/user"; mkdir -p "$units"
+for u in vault-sync vault-brief; do
+  printf '%s\n' "$(fill "$here/systemd/$u.service")" > "$units/$u.service"
+  cp "$here/systemd/$u.timer" "$units/"
+done
+if [ "$timer" = 1 ] && command -v systemctl >/dev/null; then
+  systemctl --user daemon-reload && systemctl --user enable --now vault-sync.timer vault-brief.timer \
+    && echo "timers: sync every 5 minutes, daily brief at 07:00"
+else
+  echo "timers: not started; run: systemctl --user enable --now vault-sync.timer vault-brief.timer"
+fi
+
+# 4. Repo handling: ship policy (kept if present) and the agent guard hook in Claude Code's user settings.
+conf="$HOME/.config/business-ai"; mkdir -p "$conf"
+[ -f "$conf/ship-policy" ] || cp "$here/template/ship-policy" "$conf/ship-policy"
+echo "ship: policy in $conf/ship-policy"
+if [ "$hook" = 1 ]; then
+  share="$HOME/.local/share/business-ai"; mkdir -p "$share"; install -m 755 "$here/hooks/guard-git.py" "$share/"
+  python3 -I "$here/hooks/register.py" "$HOME/.claude/settings.json" "$share/guard-git.py"
+  # OpenCode reads the Claude skill folder itself; it needs only its own deny rules.
+  if command -v opencode >/dev/null; then
+    if [ -f "$HOME/.config/opencode/opencode.jsonc" ]; then
+      echo "opencode: opencode.jsonc found; add the deny rules by hand (see hooks/register-opencode.py)"
+    else
+      python3 -I "$here/hooks/register-opencode.py" "$HOME/.config/opencode/opencode.json" || true
+    fi
+  fi
+fi
+echo "done. Open $vault in Obsidian; agents start at Home.md."

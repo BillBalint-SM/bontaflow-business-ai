@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+# Daily brief: the agent reads the vault and writes today's brief to Today.md. The timer runs it every morning.
+# Usage: vault-brief [VAULT_DIR]   (or set VAULT_DIR). AGENT_CMD is the agent's one-shot command that reads the
+# prompt on stdin and prints its answer (default: "claude -p"). Today.md changes only when the agent succeeds.
+set -euo pipefail
+cd "${1:-${VAULT_DIR:?set VAULT_DIR or pass the vault folder}}"
+notify() { command -v notify-send >/dev/null && notify-send -u critical "$1" "$2" || true; }
+# The agent may know other vaults (skills, global rules): pin it to this folder.
+prompt="The vault is the folder $PWD. Read only files inside it; ignore any other vault you know of.
+
+$(cat .tools/daily-brief-prompt.md)"
+if ! out=$(bash -c "${AGENT_CMD:-claude -p}" <<<"$prompt") || [ -z "$out" ]; then
+  echo "vault brief: the agent gave no brief; Today.md unchanged" >&2
+  notify "Vault: no daily brief" "The agent gave no answer; Today.md unchanged."
+  exit 1
+fi
+printf -- '---\nsummary: "Daily brief, written by the agent from the vault."\nupdated: %s\n---\n\n%s\n' "$(date +%F)" "$out" > Today.md

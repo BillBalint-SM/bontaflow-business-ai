@@ -1,0 +1,7 @@
+# Never exported (AGENTS.md)
+Personal/
+# Obsidian per-device UI state and plugin code (a plugin's data.json may hold API keys)
+.obsidian/workspace*.json
+.obsidian/plugins/
+.trash/
+.smart-env/

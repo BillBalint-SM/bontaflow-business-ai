@@ -1,0 +1,82 @@
+#!/usr/bin/env bash
+# Checks bin/ship, hooks/guard-git.py, hooks/register.py and bin/vault-brief offline: a local bare "origin"
+# and a stub gh that only logs its calls. Never touches real repos or settings.
+R="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
+export HOME=$T/home GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t
+mkdir -p "$HOME" "$T/bin"
+cat > "$T/bin/gh" <<EOF
+#!/bin/sh
+echo "\$*" >> "$T/gh.log"
+[ "\$1 \$2" = "pr view" ] && exit 1
+exit 0
+EOF
+chmod +x "$T/bin/gh"; export PATH=$T/bin:$PATH SHIP_POLICY=$T/policy
+fails=0
+ok() { if [ "$2" = 0 ]; then echo "ok    $1"; else echo "WRONG $1"; fails=$((fails + 1)); fi; }
+O=$T/origin.git; W=$T/site
+git init -q --bare -b main "$O"; git clone -q "$O" "$W" 2>/dev/null
+cd "$W"; echo a > README.md; git add -A; git commit -qm seed; git "pu""sh" -q origin main; git remote set-head origin main
+pushed() { git -C "$O" rev-parse -q --verify "refs/heads/$1" >/dev/null; }
+S="$R/bin/ship"
+
+"$S" >/dev/null 2>&1; [ $? = 3 ]; ok "ship: refuses on main" $?
+git switch -qc docs-change; mkdir docs; echo x > docs/a.md; git add -A; git commit -qm docs
+echo dirty > tmp.txt; "$S" >/dev/null 2>&1; [ $? = 3 ]; ok "ship: refuses a dirty tree" $?; rm tmp.txt
+"$S" --auto >/dev/null 2>&1; [ $? = 3 ]; ok "auto: refuses without a policy line" $?
+! pushed docs-change; ok "auto refused: nothing pushed" $?
+echo "site ^(docs/|README\.md$)" > "$SHIP_POLICY"
+echo false > .ship-check; git add -A; git commit -qm check
+"$S" --auto >/dev/null 2>&1; [ $? = 3 ]; ok "auto: refuses a change outside the scope (.ship-check)" $?
+echo "site ^(docs/|README\.md$|\.ship-check$)" > "$SHIP_POLICY"
+"$S" --auto >/dev/null 2>&1; [ $? = 3 ]; ok "ship: refuses when the check fails" $?
+! pushed docs-change; ok "failed check: nothing pushed" $?
+echo true > .ship-check; git commit -qam "check ok"
+"$S" --auto >/dev/null 2>&1; ok "auto: inside the scope exits 0" $?
+pushed docs-change; ok "auto: branch pushed" $?
+grep -q "^pr create" "$T/gh.log" && grep -q "^pr merge docs-change" "$T/gh.log"; ok "auto: pull request opened and merged" $?
+[ "$(git branch --show-current)" = main ]; ok "auto: back on main" $?
+echo s > src.js; git add src.js; git commit -qm src; git "pu""sh" -q origin main
+git switch -qc move-out; mkdir -p docs; git mv src.js docs/src.js; git commit -qm move
+"$S" --auto >/dev/null 2>&1; [ $? = 3 ]; ok "auto: a file moved out of a disallowed path is refused" $?
+! pushed move-out; ok "moved file: nothing pushed" $?
+git switch -q main
+git worktree add -q "$T/wt-folder" -b wt-docs; (cd "$T/wt-folder" && mkdir -p docs && echo w > docs/w.md && git add -A && git commit -qm wt \
+  && "$S" --auto >/dev/null 2>&1); ok "auto from a linked worktree: policy found by repo name, exit 0" $?
+pushed wt-docs; ok "worktree: branch pushed" $?
+[ "$(git -C "$T/wt-folder" branch --show-current)" = wt-docs ]; ok "worktree: stays on its branch after the merge" $?
+git worktree remove --force "$T/wt-folder"
+: > "$T/gh.log"; git switch -qc code; echo c > app.js; git add -A; git commit -qm code
+"$S" >/dev/null 2>&1; ok "plain ship exits 0" $?
+grep -q "^pr create" "$T/gh.log" && ! grep -q "^pr merge" "$T/gh.log"; ok "plain ship: pull request, no merge" $?
+
+G="$R/hooks/guard-git.py"
+deny() { printf '{"tool_input":{"command":%s}}' "$(python3 -c 'import json,sys;print(json.dumps(sys.argv[1]))' "$1")" | python3 -I "$G" | grep -q '"deny"'; }
+for c in "git push origin main" "git -C x push" "gh pr merge 3 --merge" "gh pr create --fill" "gh repo create a/b --public"; do
+  deny "$c"; ok "hook denies: $c" $?
+done
+for c in "ship --auto" "git commit -m push" "git -C x pull" "gh pr view 3"; do
+  ! deny "$c"; ok "hook allows: $c" $?
+done
+
+J=$T/settings.json; echo '{"model":"x","hooks":{"Stop":[]}}' > "$J"
+python3 -I "$R/hooks/register.py" "$J" /h/guard-git.py >/dev/null; python3 -I "$R/hooks/register.py" "$J" /h/guard-git.py >/dev/null
+python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); assert d["model"]=="x" and "Stop" in d["hooks"] and len(d["hooks"]["PreToolUse"])==1' "$J"
+ok "register: keeps other settings, adds the hook once" $?
+echo '{bad' > "$T/bad.json"; ! python3 -I "$R/hooks/register.py" "$T/bad.json" /h/g.py 2>/dev/null && [ "$(cat "$T/bad.json")" = '{bad' ]
+ok "register: leaves invalid JSON untouched" $?
+
+echo 'not json' | python3 -I "$G" >/dev/null 2>&1; [ $? != 0 ]; ok "hook: garbage input fails (setting blocks on failure)" $?
+grep -q '"onFailure": "block"' "$J"; ok "register: hook blocks when it fails" $?
+OC=$T/opencode.json; echo '{"theme":"system","permissions":[{"action":"shell","resource":"*","effect":"ask"}]}' > "$OC"
+python3 -I "$R/hooks/register-opencode.py" "$OC" >/dev/null; python3 -I "$R/hooks/register-opencode.py" "$OC" >/dev/null
+python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); p=d["permissions"]; assert d["theme"]=="system" and p[0]["effect"]=="ask" and p[-1]["effect"]=="deny" and len(p)==12 and any(r["resource"]=="git push *" for r in p)' "$OC"
+ok "opencode: keeps settings, deny rules once and last" $?
+
+V=$T/vault; mkdir -p "$V/.tools"; echo prompt > "$V/.tools/daily-brief-prompt.md"; echo old > "$V/Today.md"
+AGENT_CMD='cat; echo "# Today"' "$R/bin/vault-brief" "$V"; ok "brief: exit 0" $?
+grep -q "^# Today" "$V/Today.md" && grep -q "^prompt" "$V/Today.md"; ok "brief: agent got the prompt, Today.md written" $?
+echo keep > "$V/Today.md"
+AGENT_CMD=false "$R/bin/vault-brief" "$V" 2>/dev/null; [ $? = 1 ]; ok "brief: agent failure exits 1" $?
+[ "$(cat "$V/Today.md")" = keep ]; ok "brief: failure leaves Today.md unchanged" $?
+[ $fails = 0 ] && echo "all passed" || { echo "$fails failed"; exit 1; }

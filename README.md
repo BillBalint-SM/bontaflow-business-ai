@@ -1,0 +1,75 @@
+# BontaFlow Business AI
+
+An Obsidian vault as the hub of a business that AI agents help run. The vault holds how the business works:
+goals, offers, clients, rules, and every owner decision and approval. Agents read it before each task and write
+decisions back to it. A timer keeps it synced to a private git remote, so cloud agents and other machines see the
+same state.
+
+## What you get
+
+- **Vault skeleton** (`template/vault/`): `Home.md` (the map agents start from), one hub per goal, `AGENTS.md`
+  (the rules agents follow), a Decision log and an Approval log, a link checker (`.tools/check-links.py`) and a
+  git-ignored `Personal/` folder that never leaves your computer.
+- **Agent skill** (`template/skill/`): tells the agent where the vault is and how to use it.
+- **Timed sync** (`bin/vault-sync`, `systemd/`): every 5 minutes it commits, rebases on the remote and pushes,
+  then checks the links. It refuses to commit obvious secrets (API keys, private keys, passwords), and it stops
+  with a desktop notice on a conflict instead of overwriting anything.
+- **Daily brief** (`bin/vault-brief`): every morning at 07:00 the agent reads the vault and writes `Today.md`:
+  the one thing that moves the main goal, what waits for you, what changed, what is stuck.
+- **Repo handling** (`bin/ship`, `hooks/guard-git.py`): your agent cannot push, open or merge pull requests
+  directly; a Claude Code hook blocks it. Changes go through `ship`: `ship` pushes and opens the pull request,
+  `ship --auto` also merges when every changed file is inside the repo's line in
+  `~/.config/business-ai/ship-policy`, `ship --merge` merges what you approved. A `.ship-check` file in a repo
+  holds the check that must pass first. Needs the GitHub CLI (`gh`), signed in.
+
+## Requirements
+
+Linux with systemd (user timers), `git`, `python3`, Obsidian, and `gh` (signed in) for `ship`.
+
+## Agents
+
+| Agent | Vault skill and rules | Push and merge guard | Daily brief (`--agent-cmd`) | Tested |
+| --- | --- | --- | --- | --- |
+| Claude Code | `~/.claude/skills/business-vault` | PreToolUse hook in `~/.claude/settings.json` | `claude -p` (default) | hook and brief: real run (2026-12-17/18) |
+| OpenCode | reads `~/.claude/skills` and the vault's `AGENTS.md` itself | deny rules in `~/.config/opencode/opencode.json` (added when `opencode` is installed) | `'opencode run "$(cat)"'` | deny rules (`git push`, `git -C dir push`, global and project config) and brief: real run |
+| Others (Codex, Gemini CLI, Cursor, Copilot CLI) | point the agent's rules file at the vault's `AGENTS.md`, or copy the skill into its skills folder | none installed: set the agent's own deny rules for `git push` and `gh pr` by hand | the agent's one-shot command that reads the prompt on stdin | no |
+
+## Setup
+
+1. Create an **empty, private** repo for your vault on GitHub (or any git host).
+2. Run:
+
+   ```bash
+   ./setup.sh --vault "$HOME/Documents/My Vault" --remote git@github.com:YOU/your-vault.git
+   ```
+
+3. Open the folder in Obsidian, fill in `Home.md` and the hubs.
+
+Leave out `--remote` to keep the vault on this computer only (it is then committed locally, never pushed).
+`--no-timer` installs everything but does not start the timers. `--no-hook` leaves Claude Code's settings alone.
+Setup never changes an existing vault's remote and never writes through a linked skill folder. Running `setup.sh` again keeps an existing vault.
+
+## Check
+
+```bash
+tests/test.sh && tests/test-ship.sh
+```
+
+Runs setup, the sync, `ship`, the hook and the brief in a throwaway home folder against a local bare repo; your real files are not touched.
+`tests/test-systemd.sh` (opt-in) runs the sync and brief services once under your real user systemd,
+with two temporary `bai-selftest-*` units that it removes again.
+
+## Limits
+
+- Linux only for now.
+- The secret filter is a pattern list, not a full scanner. Keep secrets out of the vault.
+- The guard is a rail, not a lock: it stops an agent from pushing or merging directly, but the agent can still run
+  `ship --merge`, or edit the ship policy and its own settings. The rule that `ship --merge` waits for your yes is
+  written in the vault's `AGENTS.md`; agents follow it, nothing enforces it. On GitHub, branch protection is the
+  real lock.
+- OpenCode's deny rules match the command text: `git push` and `git -C dir push` are denied; a push hidden in a
+  script or alias is not.
+
+## Licence
+
+MIT, see [LICENSE](LICENSE).
