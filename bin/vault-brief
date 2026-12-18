@@ -4,7 +4,7 @@
 # prompt on stdin and prints its answer (default: "claude -p"). Today.md changes only when the agent succeeds.
 set -euo pipefail
 cd "${1:-${VAULT_DIR:?set VAULT_DIR or pass the vault folder}}"
-notify() { command -v notify-send >/dev/null && notify-send -u critical "$1" "$2" || true; }
+notify() { "$(dirname "${BASH_SOURCE[0]}")/vault-notify" "$@"; }
 # The agent may know other vaults (skills, global rules): pin it to this folder.
 prompt="The vault is the folder $PWD. Read only files inside it; ignore any other vault you know of.
 

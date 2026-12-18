@@ -17,6 +17,15 @@ while [ $# -gt 0 ]; do
   esac
 done
 [ -n "$vault" ] || { echo "setup: --vault DIR is required" >&2; exit 2; }
+# Platform, detected once. BUSINESS_AI_PLATFORM overrides detection (tests only; no other effect yet).
+platform="${BUSINESS_AI_PLATFORM:-}"
+if [ -z "$platform" ]; then
+  case "$(uname -s)" in
+    Darwin) platform=macos ;;
+    *) if grep -qi microsoft /proc/version 2>/dev/null; then platform=wsl; else platform=linux; fi ;;
+  esac
+fi
+echo "platform: $platform"
 for c in git python3; do command -v "$c" >/dev/null || { echo "setup: $c is missing" >&2; exit 1; }; done
 # Refuse before anything is created or pushed. A linked skill belongs to another checkout: never write through it.
 skill="$HOME/.claude/skills/business-vault"
@@ -60,7 +69,7 @@ printf '%s\n' "$new" > "$skill/SKILL.md"; echo "skill: $skill/SKILL.md"
 
 # 3. Scripts and timers: 5-minute sync, daily brief at 07:00.
 mkdir -p "$HOME/.local/bin"
-for b in vault-sync vault-brief ship; do install -m 755 "$here/bin/$b" "$HOME/.local/bin/$b"; done
+for b in vault-sync vault-brief vault-notify ship; do install -m 755 "$here/bin/$b" "$HOME/.local/bin/$b"; done
 units="$HOME/.config/systemd/user"; mkdir -p "$units"
 for u in vault-sync vault-brief; do
   printf '%s\n' "$(fill "$here/systemd/$u.service")" > "$units/$u.service"

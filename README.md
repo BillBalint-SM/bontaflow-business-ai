@@ -62,7 +62,7 @@ with two temporary `bai-selftest-*` units that it removes again.
 
 ## Limits
 
-- Linux only for now.
+- Linux only for now. Setup prints the detected platform (linux, macos, wsl); macOS and WSL support is still to come.
 - The secret filter is a pattern list, not a full scanner. Keep secrets out of the vault.
 - The guard is a rail, not a lock: it stops an agent from pushing or merging directly, but the agent can still run
   `ship --merge`, or edit the ship policy and its own settings. The rule that `ship --merge` waits for your yes is
