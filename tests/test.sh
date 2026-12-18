@@ -7,6 +7,8 @@ export HOME=$T/home GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t 
 mkdir -p "$HOME" "$T/bin"
 printf '#!/bin/sh\necho "$@" >> "%s/notify.log"\n' "$T" > "$T/bin/notify-send"; chmod +x "$T/bin/notify-send"
 export PATH=$T/bin:$PATH
+# Most checks look at the systemd units; the launchd branch has its own checks below. Both run on every runner.
+export BUSINESS_AI_PLATFORM=linux
 V="$HOME/My Vault & Co"; O=$T/origin.git; S="$HOME/.local/bin/vault-sync"
 git init -q --bare -b main "$O"
 fails=0
@@ -15,7 +17,7 @@ remote_has() { git -C "$O" ls-tree -r --name-only main | grep -qx "$1"; }
 
 "$R/setup.sh" --vault "$V" --remote "$O" --no-timer >/dev/null; ok "setup: exit 0" $?
 BUSINESS_AI_PLATFORM=macos "$R/setup.sh" --vault "$T/pv" --no-timer --no-hook 2>&1 | grep -qx 'platform: macos'; ok "setup: reports the faked platform" $?
-"$R/setup.sh" --vault "$T/pv" --no-timer --no-hook 2>&1 | grep -qE '^platform: (linux|macos|wsl)$'; ok "setup: reports a detected platform" $?
+BUSINESS_AI_PLATFORM= "$R/setup.sh" --vault "$T/pv" --no-timer --no-hook 2>&1 | grep -qE '^platform: (linux|macos|wsl)$'; ok "setup: reports a detected platform" $?
 [ -x "$HOME/.local/bin/vault-notify" ]; ok "setup: notify helper installed" $?
 [ -f "$V/Home.md" ] && [ -f "$V/Work/Decisions/Decision log.md" ]; ok "setup: skeleton copied" $?
 remote_has Home.md; ok "setup: vault on the remote" $?
@@ -74,4 +76,37 @@ echo m > "$L/Work/m.md"; VAULT_DIR="$L" "$S" 2>/dev/null; ok "sync to a remote a
 git -C "$E" ls-tree -r --name-only main | grep -qx Work/m.md; ok "sync to an empty remote: pushed" $?
 echo m2 >> "$L/Work/m.md"; VAULT_DIR="$L" "$S" 2>/dev/null; ok "sync again (now tracked): exit 0" $?
 [ "$(git -C "$E" rev-parse main)" = "$(git -C "$L" rev-parse HEAD)" ]; ok "sync again: remote up to date" $?
+# macOS: two launchd agents, values XML-escaped, loaded through launchctl (stubbed) and replaced on a rerun.
+HM=$T/hm; MV="$T/mac <&> \"vault\""; MA='fake-agent "a & b" <x>'
+printf '#!/bin/sh\necho "$@" >> "%s/launchctl.log"\n' "$T" > "$T/bin/launchctl"; chmod +x "$T/bin/launchctl"
+mac_setup() { HOME=$HM BUSINESS_AI_PLATFORM=macos "$R/setup.sh" --vault "$MV" --agent-cmd "$MA" --no-hook "$@" >/dev/null 2>&1; }
+mac_setup; ok "macos setup: exit 0" $?
+python3 -I - "$HM/Library/LaunchAgents" "$MV" "$MA" "$HM/.local/bin" <<'PY'; ok "macos setup: both agents parse, values intact, 300 s and 07:00, run at load" $?
+import plistlib, sys
+d, vault, agent, bin_ = sys.argv[1:]
+s = plistlib.load(open(d + "/local.business-ai.vault-sync.plist", "rb"))
+b = plistlib.load(open(d + "/local.business-ai.vault-brief.plist", "rb"))
+assert s["Label"] == "local.business-ai.vault-sync" and b["Label"] == "local.business-ai.vault-brief"
+assert s["EnvironmentVariables"]["VAULT_DIR"] == vault == b["EnvironmentVariables"]["VAULT_DIR"]
+assert b["EnvironmentVariables"]["AGENT_CMD"] == agent
+assert s["ProgramArguments"] == [bin_ + "/vault-sync"] and b["ProgramArguments"] == [bin_ + "/vault-brief"]
+assert s["StartInterval"] == 300 and b["StartCalendarInterval"] == {"Hour": 7, "Minute": 0}
+assert s["RunAtLoad"] is True and b["RunAtLoad"] is True
+PY
+[ ! -e "$HM/.config/systemd" ]; ok "macos setup: no systemd units" $?
+[ "$(grep -cE '^bootstrap gui/.*local.business-ai.vault-(sync|brief).plist$' "$T/launchctl.log")" = 2 ]; ok "macos setup: both agents loaded" $?
+: > "$T/launchctl.log"; mac_setup; ok "macos setup again: exit 0" $?
+grep -q '^bootout gui/.*/local.business-ai.vault-sync$' "$T/launchctl.log" && [ "$(grep -c '^bootstrap' "$T/launchctl.log")" = 2 ]; ok "macos setup again: old agents unloaded, new ones loaded" $?
+: > "$T/launchctl.log"; mac_setup --no-timer; [ ! -s "$T/launchctl.log" ]; ok "macos setup --no-timer: nothing loaded" $?
+
+# Notices on macOS: osascript gets title and body as arguments, quotes intact.
+mkdir -p "$T/osa"; ln -sf "$(command -v bash)" "$T/osa/bash"
+printf '#!/bin/sh\nfor a in "$@"; do echo "[$a]"; done >> "%s/osa.log"\n' "$T" > "$T/osa/osascript"; chmod +x "$T/osa/osascript"
+env PATH="$T/osa" "$R/bin/vault-notify" 'Vault: "quoted" title' "it's a body" 2>"$T/osa.err"
+grep -qxF '[Vault: "quoted" title]' "$T/osa.log" && grep -qxF "[it's a body]" "$T/osa.log" && [ ! -s "$T/osa.err" ]; ok "notice: osascript gets quoted text intact" $?
+if [ -x /usr/bin/osascript ]; then
+  ln -sf /usr/bin/osascript "$T/osa/osascript"
+  env PATH="$T/osa" "$R/bin/vault-notify" 'Vault: "quoted" title' "it's a \"body\"" 2>"$T/osa.err"
+  [ ! -s "$T/osa.err" ]; ok "notice: the real osascript accepts quoted text" $?
+fi
 [ $fails = 0 ] && echo "all passed" || { echo "$fails failed"; exit 1; }

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Sets up the business vault system for the current user (Linux, Claude Code). Safe to run again.
+# Sets up the business vault system for the current user (Linux or macOS, Claude Code). Safe to run again.
 # Usage: ./setup.sh --vault DIR [--remote GIT_URL] [--agent-cmd CMD] [--no-timer] [--no-hook]
 #   --agent-cmd: one-shot agent command that reads a prompt on stdin (default: "claude -p"), used by the daily brief.
 set -euo pipefail
@@ -17,7 +17,7 @@ while [ $# -gt 0 ]; do
   esac
 done
 [ -n "$vault" ] || { echo "setup: --vault DIR is required" >&2; exit 2; }
-# Platform, detected once. BUSINESS_AI_PLATFORM overrides detection (tests only; no other effect yet).
+# Platform, detected once; it picks the scheduler. BUSINESS_AI_PLATFORM overrides detection (tests only).
 platform="${BUSINESS_AI_PLATFORM:-}"
 if [ -z "$platform" ]; then
   case "$(uname -s)" in
@@ -35,7 +35,7 @@ mkdir -p "$vault"; vault="$(cd "$vault" && pwd)"
 agent_bin="$(command -v "${agent%% *}" || true)"
 [ -n "$agent_bin" ] || echo "setup: warning: '${agent%% *}' not found; the daily brief will fail until it is installed" >&2
 agent_dir="$(dirname "${agent_bin:-/usr/bin/x}")"
-fill() { python3 -I "$here/lib/fill.py" "$1" "$vault" "$agent" "$agent_dir"; }
+fill() { python3 -I "$here/lib/fill.py" "$1" "$vault" "$agent" "$agent_dir" "$HOME/.local/bin"; }
 
 # 1. Vault: copy the skeleton into a new or empty folder; an existing vault (Home.md present) is kept as it is.
 if [ -f "$vault/Home.md" ]; then
@@ -67,19 +67,39 @@ new="$(fill "$here/template/skill/SKILL.md")"
 if [ -f "$skill/SKILL.md" ] && [ "$(cat "$skill/SKILL.md")" != "$new" ]; then cp "$skill/SKILL.md" "$skill/SKILL.md.bak"; fi
 printf '%s\n' "$new" > "$skill/SKILL.md"; echo "skill: $skill/SKILL.md"
 
-# 3. Scripts and timers: 5-minute sync, daily brief at 07:00.
-mkdir -p "$HOME/.local/bin"
-for b in vault-sync vault-brief vault-notify ship; do install -m 755 "$here/bin/$b" "$HOME/.local/bin/$b"; done
-units="$HOME/.config/systemd/user"; mkdir -p "$units"
-for u in vault-sync vault-brief; do
-  printf '%s\n' "$(fill "$here/systemd/$u.service")" > "$units/$u.service"
-  cp "$here/systemd/$u.timer" "$units/"
-done
-if [ "$timer" = 1 ] && command -v systemctl >/dev/null; then
-  systemctl --user daemon-reload && systemctl --user enable --now vault-sync.timer vault-brief.timer \
-    && echo "timers: sync every 5 minutes, daily brief at 07:00"
+# 3. Scripts and timers: 5-minute sync, daily brief at 07:00. systemd user units on Linux and WSL, launchd user
+# agents on macOS.
+bin="$HOME/.local/bin"; mkdir -p "$bin"
+for b in vault-sync vault-brief vault-notify ship; do install -m 755 "$here/bin/$b" "$bin/$b"; done
+if [ "$platform" = macos ]; then
+  agents="$HOME/Library/LaunchAgents"; mkdir -p "$agents"; dom="gui/$(id -u)"
+  for u in vault-sync vault-brief; do
+    printf '%s\n' "$(fill "$here/launchd/$u.plist")" > "$agents/local.business-ai.$u.plist"
+  done
+  if [ "$timer" = 1 ] && command -v launchctl >/dev/null; then
+    for u in vault-sync vault-brief; do
+      # Replace a loaded copy: bootout is asynchronous, so retry bootstrap briefly until the old one is gone.
+      launchctl bootout "$dom/local.business-ai.$u" 2>/dev/null || true
+      n=0; until launchctl bootstrap "$dom" "$agents/local.business-ai.$u.plist"; do
+        n=$((n + 1)); [ $n -lt 5 ] || { echo "setup: launchctl could not load $u" >&2; exit 1; }; sleep 1
+      done
+    done
+    echo "timers: sync every 5 minutes, daily brief at 07:00 (launchd)"
+  else
+    echo "timers: not started; run: launchctl bootstrap $dom $agents/local.business-ai.vault-sync.plist (and vault-brief)"
+  fi
 else
-  echo "timers: not started; run: systemctl --user enable --now vault-sync.timer vault-brief.timer"
+  units="$HOME/.config/systemd/user"; mkdir -p "$units"
+  for u in vault-sync vault-brief; do
+    printf '%s\n' "$(fill "$here/systemd/$u.service")" > "$units/$u.service"
+    cp "$here/systemd/$u.timer" "$units/"
+  done
+  if [ "$timer" = 1 ] && command -v systemctl >/dev/null; then
+    systemctl --user daemon-reload && systemctl --user enable --now vault-sync.timer vault-brief.timer \
+      && echo "timers: sync every 5 minutes, daily brief at 07:00"
+  else
+    echo "timers: not started; run: systemctl --user enable --now vault-sync.timer vault-brief.timer"
+  fi
 fi
 
 # 4. Repo handling: ship policy (kept if present) and the agent guard hook in Claude Code's user settings.
