@@ -1,0 +1,7 @@
+# Soha nem kerül ki (AGENTS.md)
+Personal/
+# Az Obsidian eszközönkénti felületi állapota és a bővítmények kódja (egy bővítmény data.json fájlja API-kulcsot is tárolhat)
+.obsidian/workspace*.json
+.obsidian/plugins/
+.trash/
+.smart-env/

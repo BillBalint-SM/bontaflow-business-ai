@@ -84,6 +84,41 @@ echo m > "$L/Work/m.md"; VAULT_DIR="$L" "$S" 2>/dev/null; ok "sync to a remote a
 git -C "$E" ls-tree -r --name-only main | grep -qx Work/m.md; ok "sync to an empty remote: pushed" $?
 echo m2 >> "$L/Work/m.md"; VAULT_DIR="$L" "$S" 2>/dev/null; ok "sync again (now tracked): exit 0" $?
 [ "$(git -C "$E" rev-parse main)" = "$(git -C "$L" rev-parse HEAD)" ]; ok "sync again: remote up to date" $?
+# Hungarian skeleton: same files and link targets as English, links resolve, no English template line left.
+HH=$T/hh; mkdir "$HH"; HUV="$T/hu vault"
+! HOME=$HH "$R/setup.sh" --vault "$HUV" --lang de --no-timer --no-hook >/dev/null 2>&1 && [ ! -e "$HUV" ]; ok "lang: unknown language refused before anything is written" $?
+HOME=$HH "$R/setup.sh" --vault "$HUV" --lang hu --no-timer --no-hook >/dev/null; ok "lang hu: setup exit 0" $?
+(cd "$HUV" && python3 -I .tools/check-links.py >/dev/null); ok "lang hu: every link resolves" $?
+# Compares the skeleton (and installed skill) of a fresh vault with the English templates: prints each leaked line.
+leaks() {
+python3 -I - "$R/template" "$1" "$2" <<'PY2'
+import pathlib, re, sys
+tpl, vault, skill = (pathlib.Path(a) for a in sys.argv[1:])
+en_root = tpl / "vault"
+# Lines that are the same in both languages: markup, frontmatter keys, and words Hungarian shares.
+SAME = re.compile(r"^(---|updated: .*|name: business-vault|[|\s-]+|# Marketing)$")
+links = lambda t: set(re.findall(r"\[\[([^\]|#\\]*)", re.sub(r"`[^`\n]*`", "", t)))  # examples in code are text
+def lines(p):  # .gitignore: only its comments are prose
+    ls = {l.strip() for l in p.read_text(encoding="utf-8").splitlines()} - {""}
+    return {l for l in ls if l.startswith("#")} if p.name == ".gitignore" else ls
+bad = []
+en_files = sorted(p.relative_to(en_root) for p in en_root.rglob("*") if p.is_file())
+got = sorted(p.relative_to(vault) for p in vault.rglob("*") if p.is_file() and ".git" not in p.relative_to(vault).parts)
+if en_files != got: bad.append(f"files differ: {sorted(set(en_files) ^ set(got))}")
+pairs = [(en_root / f, vault / f) for f in en_files if f.suffix in (".md", "") and f.name != "check-links.py"]
+pairs.append((tpl / "skill/SKILL.md", skill))
+for en, hu in pairs:
+    e, h = en.read_text(encoding="utf-8"), hu.read_text(encoding="utf-8")
+    if links(e) != links(h): bad.append(f"{hu.name}: link targets differ")
+    bad += [f"{hu.name}: {l}" for l in sorted(lines(en) & lines(hu)) if not SAME.match(l)]
+if bad: print("\n".join(bad))
+PY2
+}
+[ -z "$(leaks "$HUV" "$HH/.claude/skills/business-vault/SKILL.md")" ]; ok "lang hu: same files and links, no English template line" $?
+leaks "$HUV" "$HH/.claude/skills/business-vault/SKILL.md" | sed 's/^/      /'
+grep -qxF "A vaultom helye: $HUV" "$HH/.claude/skills/business-vault/SKILL.md"; ok "lang hu: Hungarian skill names the vault" $?
+[ -n "$(leaks "$V" "$HOME/.claude/skills/business-vault/SKILL.md")" ]; ok "lang hu: the check reports English lines (run on an English vault)" $?
+
 # macOS: two launchd agents, values XML-escaped, loaded through launchctl (stubbed) and replaced on a rerun.
 HM=$T/hm; MV="$T/mac <&> \"vault\""; MA='fake-agent "a & b" <x>'
 printf '#!/bin/sh\necho "$@" >> "%s/launchctl.log"\n' "$T" > "$T/bin/launchctl"; chmod +x "$T/bin/launchctl"
