@@ -14,4 +14,6 @@ if ! out=$(bash -c "${AGENT_CMD:-claude -p}" <<<"$prompt") || [ -z "$out" ]; the
   notify "Vault: no daily brief" "The agent gave no answer; Today.md unchanged."
   exit 1
 fi
-printf -- '---\nsummary: "Daily brief, written by the agent from the vault."\nupdated: %s\n---\n\n%s\n' "$(date +%F)" "$out" > Today.md
+# Keep Today.md's own summary line: it is in the vault's language.
+summary=$(grep -m1 '^summary:' Today.md 2>/dev/null) || summary='summary: "Daily brief, written by the agent from the vault."'
+printf -- '---\n%s\nupdated: %s\n---\n\n%s\n' "$summary" "$(date +%F)" "$out" > Today.md

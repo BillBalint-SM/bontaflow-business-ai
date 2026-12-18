@@ -1,22 +1,27 @@
 #!/usr/bin/env bash
 # Sets up the business vault system for the current user (Linux, macOS or WSL2 with systemd, Claude Code). Safe to run again.
-# Usage: ./setup.sh --vault DIR [--remote GIT_URL] [--agent-cmd CMD] [--no-timer] [--no-hook]
+# Usage: ./setup.sh --vault DIR [--remote GIT_URL] [--lang en|hu] [--agent-cmd CMD] [--no-timer] [--no-hook]
 #   --agent-cmd: one-shot agent command that reads a prompt on stdin (default: "claude -p"), used by the daily brief.
+#   --lang: language of the vault skeleton and the skill (default: en). Give it again on every rerun.
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-vault="" remote="" timer=1 hook=1 agent="claude -p"
+vault="" remote="" timer=1 hook=1 agent="claude -p" lang=en
 while [ $# -gt 0 ]; do
   case "$1" in
     --vault) vault="${2:?--vault needs a folder}"; shift 2 ;;
     --remote) remote="${2:?--remote needs a git URL}"; shift 2 ;;
+    --lang) lang="${2:?--lang needs en or hu}"; shift 2 ;;
     --agent-cmd) agent="${2:?--agent-cmd needs a command}"; shift 2 ;;
     --no-timer) timer=0; shift ;;
     --no-hook) hook=0; shift ;;
-    -h|--help) sed -n 2,4p "$0"; exit 0 ;;
+    -h|--help) sed -n 2,5p "$0"; exit 0 ;;
     *) echo "setup: unknown option $1" >&2; exit 2 ;;
   esac
 done
 [ -n "$vault" ] || { echo "setup: --vault DIR is required" >&2; exit 2; }
+case "$lang" in en|hu) ;; *) echo "setup: --lang must be en or hu" >&2; exit 2 ;; esac
+# Other languages are overlays: the same files with translated text, copied over the English ones.
+tr_dir="$here/template/$lang"; [ "$lang" = en ] && tr_dir="$here/template"
 # Platform, detected once; it picks the scheduler. BUSINESS_AI_PLATFORM overrides detection (tests only).
 platform="${BUSINESS_AI_PLATFORM:-}"
 if [ -z "$platform" ]; then
@@ -60,7 +65,8 @@ elif [ -n "$(ls -A "$vault")" ]; then
   echo "setup: $vault is not empty and has no Home.md; refusing to write into it" >&2; exit 1
 else
   cp -r "$here/template/vault/." "$vault/"
-  echo "vault: skeleton copied to $vault"
+  [ "$lang" = en ] || cp -r "$tr_dir/vault/." "$vault/"
+  echo "vault: skeleton ($lang) copied to $vault"
 fi
 if [ ! -d "$vault/.git" ]; then
   git -C "$vault" init -q -b main
@@ -79,7 +85,7 @@ fi
 
 # 2. Agent skill (Claude Code). An earlier, different copy is kept as SKILL.md.bak.
 mkdir -p "$skill"
-new="$(fill "$here/template/skill/SKILL.md")"
+new="$(fill "$tr_dir/skill/SKILL.md")"
 if [ -f "$skill/SKILL.md" ] && [ "$(cat "$skill/SKILL.md")" != "$new" ]; then cp "$skill/SKILL.md" "$skill/SKILL.md.bak"; fi
 printf '%s\n' "$new" > "$skill/SKILL.md"; echo "skill: $skill/SKILL.md"
 

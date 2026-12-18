@@ -50,6 +50,8 @@ Linux with systemd (user timers) or macOS (launchd user agents; the system bash 
 3. Open the folder in Obsidian, fill in `Home.md` and the hubs.
 
 Leave out `--remote` to keep the vault on this computer only (it is then committed locally, never pushed).
+`--lang hu` sets up the vault skeleton, the daily brief and the skill in Hungarian (same files and links, Hungarian
+text); the default is `--lang en`. Give `--lang` again when you rerun setup, or the skill is rewritten in English.
 `--no-timer` installs everything but does not start the timers. `--no-hook` leaves Claude Code's settings alone.
 Setup never changes an existing vault's remote and never writes through a linked skill folder. Running `setup.sh` again keeps an existing vault.
 

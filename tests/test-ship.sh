@@ -117,6 +117,8 @@ ok "opencode: keeps settings, deny rules once and last" $?
 V=$T/vault; mkdir -p "$V/.tools"; echo prompt > "$V/.tools/daily-brief-prompt.md"; echo old > "$V/Today.md"
 AGENT_CMD='cat; echo "# Today"' "$R/bin/vault-brief" "$V"; ok "brief: exit 0" $?
 grep -q "^# Today" "$V/Today.md" && grep -q "^prompt" "$V/Today.md"; ok "brief: agent got the prompt, Today.md written" $?
+printf -- '---\nsummary: "Napi eligazítás."\n---\n' > "$V/Today.md"; AGENT_CMD='echo "# Ma"' "$R/bin/vault-brief" "$V"
+grep -qxF 'summary: "Napi eligazítás."' "$V/Today.md" && grep -qx '# Ma' "$V/Today.md"; ok "brief: keeps Today.md's own summary line" $?
 echo keep > "$V/Today.md"
 AGENT_CMD=false "$R/bin/vault-brief" "$V" 2>/dev/null; [ $? = 1 ]; ok "brief: agent failure exits 1" $?
 grep -q 'no daily brief' "$T/notify.log"; ok "brief: failure notice goes to the stub" $?
