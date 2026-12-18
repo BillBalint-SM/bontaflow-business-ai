@@ -20,7 +20,10 @@ same state.
   directly; a Claude Code hook blocks it. Changes go through `ship`: `ship` pushes and opens the pull request,
   `ship --auto` also merges when every changed file is inside the repo's line in
   `~/.config/business-ai/ship-policy`, `ship --merge` merges what you approved. A `.ship-check` file in a repo
-  holds the check that must pass first. Needs the GitHub CLI (`gh`), signed in.
+  holds the check that must pass first. Reviews open and merge on GitHub (`gh`, signed in) and on GitLab
+  (`glab`, for hosts with "gitlab" in the name: merge requests). On any other host, or without the matching CLI,
+  `ship` only pushes, prints where to open the review and exits 4. The hook and OpenCode's rules also block
+  `glab mr create`, `merge` and `close`.
 
 ## Requirements
 

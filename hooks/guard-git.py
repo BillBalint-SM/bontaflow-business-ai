@@ -7,6 +7,7 @@ import json, re, sys
 BLOCKED = re.compile(
     r"\bgit\b(?:\s+(?:-[Cc]\s+\S+|--[a-z-]+(?:=\S+)?))*\s+push\b"
     r"|\bgh\s+pr\s+(?:create|merge|ready|close|reopen)\b"
+    r"|\bglab\s+(?:-\S+\s+\S+\s+)*mr\s+(?:create|new|merge|accept|close|reopen)\b"
     r"|\bgh\s+(?:repo\s+(?:delete|edit|create)|release\s+create|workflow\s+run)\b"
 )
 
