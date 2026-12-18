@@ -4,12 +4,14 @@
 #   ship            push and open the pull request only
 #   ship --auto     also merge, but only if every changed file matches this repo's line in the ship policy
 #   ship --merge    also merge; for changes the owner approved (record the approval in the vault's Approval log)
+# Pull requests and merges go through the GitHub CLI and only for github.com remotes. Any other host, or a missing
+# GitHub CLI, means push only: ship prints where to open the review and exits 4.
 # Check: the one-line command in .ship-check at the repo root, if that file exists.
 # Policy: ${SHIP_POLICY:-~/.config/business-ai/ship-policy}, lines "<repo folder name> <extended regex of paths>".
-# Exit 3: refused, nothing pushed.
+# Exit 3: refused, nothing pushed. Exit 4: pushed, review not opened.
 set -euo pipefail
 mode="${1:-}"
-case "$mode" in ""|--auto|--merge) ;; *) sed -n 2,9p "$0"; exit 2 ;; esac
+case "$mode" in ""|--auto|--merge) ;; *) sed -n 2,11p "$0"; exit 2 ;; esac
 refuse() { echo "ship: refused: $1" >&2; exit 3; }
 root="$(git rev-parse --show-toplevel)"; cd "$root"
 # The repo's name is its main folder's, also from a linked worktree (whose own folder has another name).
@@ -39,6 +41,22 @@ fi
 
 echo "== push $branch"
 git push -q -u origin "$branch"
+
+# Host of origin (https, ssh:// and user@host:path forms); empty for a local path.
+url="$(git config --get remote.origin.url)"; host=""; rpath=""
+case "$url" in
+  *://*) rest="${url#*://}"; rest="${rest#*@}"; host="${rest%%/*}"; host="${host%%:*}"; rpath="${rest#*/}" ;;
+  /*|.*) ;;
+  *:*) rest="${url#*@}"; host="${rest%%:*}"; rpath="${rest#*:}" ;;
+esac
+host="$(tr 'A-Z' 'a-z' <<<"$host")"; rpath="${rpath#/}"; rpath="${rpath%.git}"
+pushed_only() {
+  where="$url"; [ -z "$host" ] || where="https://$host/$rpath"
+  echo "ship: pushed $branch; review not opened: $1. Open it at: $where" >&2
+  exit 4
+}
+[ "$host" = github.com ] || pushed_only "${host:-the remote} is not github.com, so ship only pushes"
+command -v gh >/dev/null || pushed_only "the GitHub CLI (gh) is not installed"
 if ! gh pr view "$branch" --json url -q .url 2>/dev/null; then
   gh pr create --fill --base "${base#origin/}" --head "$branch"
 fi

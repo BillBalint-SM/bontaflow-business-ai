@@ -16,6 +16,8 @@ fails=0
 ok() { if [ "$2" = 0 ]; then echo "ok    $1"; else echo "WRONG $1"; fails=$((fails + 1)); fi; }
 O=$T/origin.git; W=$T/site
 git init -q --bare -b main "$O"; git clone -q "$O" "$W" 2>/dev/null
+# origin looks like GitHub (ship only opens reviews there); insteadOf points its traffic at the local bare repo.
+git -C "$W" config url."$O".insteadOf https://github.com/o/site.git; git -C "$W" remote set-url origin https://github.com/o/site.git
 cd "$W"; echo a > README.md; git add -A; git commit -qm seed; git "pu""sh" -q origin main; git remote set-head origin main
 pushed() { git -C "$O" rev-parse -q --verify "refs/heads/$1" >/dev/null; }
 S="$R/bin/ship"
@@ -49,6 +51,19 @@ git worktree remove --force "$T/wt-folder"
 : > "$T/gh.log"; git switch -qc code; echo c > app.js; git add -A; git commit -qm code
 "$S" >/dev/null 2>&1; ok "plain ship exits 0" $?
 grep -q "^pr create" "$T/gh.log" && ! grep -q "^pr merge" "$T/gh.log"; ok "plain ship: pull request, no merge" $?
+
+# push only: unknown host, ssh forms, missing GitHub CLI
+git remote set-url origin "git@git.example.org:grp/site.git"; git config --add url."$O".insteadOf "git@git.example.org:grp/site.git"
+: > "$T/gh.log"; git switch -qc other-host; echo o > o.js; git add -A; git commit -qm o
+out="$("$S" --merge 2>&1)"; rc=$?; [ $rc = 4 ]; ok "unknown host: exit 4" $?
+pushed other-host; ok "unknown host: branch pushed" $?
+grep -q "not github.com" <<<"$out" && grep -q "https://git.example.org/grp/site" <<<"$out"; ok "unknown host: reason and web address printed" $?
+[ ! -s "$T/gh.log" ]; ok "unknown host: gh never called" $?
+git remote set-url origin "ssh://git@git.example.org:2222/grp/site.git"; git config --add url."$O".insteadOf "ssh://git@git.example.org:2222/grp/site.git"
+git commit -q --allow-empty -m again; out="$("$S" 2>&1)"; [ $? = 4 ] && grep -q "Open it at: https://git.example.org/grp/site$" <<<"$out"; ok "ssh:// url with port: web address without port" $?
+git remote set-url origin https://github.com/o/site.git
+mkdir "$T/nogh"; for t in git bash sh sed awk grep tr basename dirname cat; do ln -s "$(command -v $t)" "$T/nogh/$t"; done
+git commit -q --allow-empty -m third; out="$(PATH=$T/nogh "$S" 2>&1)"; [ $? = 4 ] && grep -q "GitHub CLI (gh) is not installed" <<<"$out"; ok "missing gh on a GitHub remote: exit 4 naming it" $?
 
 G="$R/hooks/guard-git.py"
 deny() { printf '{"tool_input":{"command":%s}}' "$(python3 -c 'import json,sys;print(json.dumps(sys.argv[1]))' "$1")" | python3 -I "$G" | grep -q '"deny"'; }
