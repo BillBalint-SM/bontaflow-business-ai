@@ -53,6 +53,19 @@ Leave out `--remote` to keep the vault on this computer only (it is then committ
 `--no-timer` installs everything but does not start the timers. `--no-hook` leaves Claude Code's settings alone.
 Setup never changes an existing vault's remote and never writes through a linked skill folder. Running `setup.sh` again keeps an existing vault.
 
+## Windows (WSL2)
+
+Windows is supported through WSL2 with systemd. Setup in WSL stops and prints the fix if systemd is not running.
+
+1. In PowerShell: `wsl --install` (Ubuntu by default), then reopen the Ubuntu terminal.
+2. Enable systemd: add `[boot]` and `systemd=true` on two lines to `/etc/wsl.conf`, then run `wsl --shutdown` in
+   PowerShell and reopen Ubuntu.
+3. Inside WSL, install `git` and `python3` if missing, and clone this repo into the Linux home (not under `/mnt/c`).
+4. Run `./setup.sh --vault DIR` as on Linux. Keep the vault in the Linux home too; open it in Obsidian through
+   `\\wsl$\<distro>\...`.
+
+Not yet proven in a real WSL run; see the open issue for the real-run proof.
+
 ## Check
 
 ```bash
@@ -68,7 +81,7 @@ same under launchd with two temporary `bai-selftest-*` agents in `~/Library/Laun
 
 ## Limits
 
-- Linux and macOS. Setup prints the detected platform (linux, macos, wsl); WSL support is still to come.
+- Linux, macOS and Windows through WSL2 with systemd. Setup prints the detected platform (linux, macos, wsl).
 - On macOS the agents `local.business-ai.vault-sync` and `local.business-ai.vault-brief` live in
   `~/Library/LaunchAgents`. Both run at load (login, or a setup rerun), so the brief is also rewritten then; launchd
   runs a 07:00 brief missed during sleep on wake; one missed while the Mac was off runs at the next login.

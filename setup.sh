@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Sets up the business vault system for the current user (Linux or macOS, Claude Code). Safe to run again.
+# Sets up the business vault system for the current user (Linux, macOS or WSL2 with systemd, Claude Code). Safe to run again.
 # Usage: ./setup.sh --vault DIR [--remote GIT_URL] [--agent-cmd CMD] [--no-timer] [--no-hook]
 #   --agent-cmd: one-shot agent command that reads a prompt on stdin (default: "claude -p"), used by the daily brief.
 set -euo pipefail
@@ -26,6 +26,22 @@ if [ -z "$platform" ]; then
   esac
 fi
 echo "platform: $platform"
+# WSL needs systemd for the timers: refuse before anything is written. BUSINESS_AI_SYSTEMD=0|1 overrides (tests only).
+if [ "$platform" = wsl ]; then
+  sd="${BUSINESS_AI_SYSTEMD:-}"; [ -n "$sd" ] || { [ -d /run/systemd/system ] && sd=1 || sd=0; }
+  if [ "$sd" != 1 ]; then
+    cat >&2 <<'MSG'
+setup: systemd is not running in this WSL distribution; the timers need it. Nothing was written.
+Fix: add these lines to /etc/wsl.conf (create it if missing):
+  [boot]
+  systemd=true
+Then, in Windows PowerShell, restart WSL:
+  wsl --shutdown
+Reopen your WSL terminal and run setup again.
+MSG
+    exit 1
+  fi
+fi
 for c in git python3; do command -v "$c" >/dev/null || { echo "setup: $c is missing" >&2; exit 1; }; done
 # Refuse before anything is created or pushed. A linked skill belongs to another checkout: never write through it.
 skill="$HOME/.claude/skills/business-vault"

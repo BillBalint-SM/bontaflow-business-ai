@@ -19,6 +19,13 @@ remote_has() { git -C "$O" ls-tree -r --name-only main | grep -qx "$1"; }
 "$R/setup.sh" --vault "$V" --remote "$O" --no-timer >/dev/null; ok "setup: exit 0" $?
 BUSINESS_AI_PLATFORM=macos "$R/setup.sh" --vault "$T/pv" --no-timer --no-hook 2>&1 | grep -qx 'platform: macos'; ok "setup: reports the faked platform" $?
 BUSINESS_AI_PLATFORM= "$R/setup.sh" --vault "$T/pv" --no-timer --no-hook 2>&1 | grep -qE '^platform: (linux|macos|wsl)$'; ok "setup: reports a detected platform" $?
+# WSL without systemd: refused before anything is written, with the fix text; with systemd it is Linux behaviour.
+WV="$T/wsl-vault"; WH=$T/wsl-home; mkdir "$WH"
+HOME=$WH BUSINESS_AI_PLATFORM=wsl BUSINESS_AI_SYSTEMD=0 "$R/setup.sh" --vault "$WV" --no-timer >"$T/wsl.out" 2>&1; [ $? = 1 ]; ok "wsl without systemd: refused (exit 1)" $?
+grep -q 'systemd=true' "$T/wsl.out" && grep -q '/etc/wsl.conf' "$T/wsl.out" && grep -q 'wsl --shutdown' "$T/wsl.out"; ok "wsl without systemd: prints the wsl.conf fix and the restart command" $?
+[ ! -e "$WV" ] && [ -z "$(ls -A "$WH")" ]; ok "wsl without systemd: nothing created" $?
+HOME=$WH BUSINESS_AI_PLATFORM=wsl BUSINESS_AI_SYSTEMD=1 "$R/setup.sh" --vault "$WV" --no-timer >/dev/null 2>&1; ok "wsl with systemd: setup succeeds" $?
+[ -f "$WV/Home.md" ] && [ -f "$WH/.config/business-ai/ship-policy" ]; ok "wsl with systemd: same files as on Linux" $?
 [ -x "$HOME/.local/bin/vault-notify" ]; ok "setup: notify helper installed" $?
 [ -f "$V/Home.md" ] && [ -f "$V/Work/Decisions/Decision log.md" ]; ok "setup: skeleton copied" $?
 remote_has Home.md; ok "setup: vault on the remote" $?
