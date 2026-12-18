@@ -1,10 +1,12 @@
 #!/usr/bin/env bash
 # Checks bin/ship, hooks/guard-git.py, hooks/register.py and bin/vault-brief offline: a local bare "origin"
-# and a stub gh that only logs its calls. Never touches real repos or settings.
+# and a stub gh that only logs its calls. Never touches real repos, settings or the desktop: notify-send is stubbed.
 R="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 export HOME=$T/home GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t
 mkdir -p "$HOME" "$T/bin"
+unset DBUS_SESSION_BUS_ADDRESS  # no path to the real desktop, even if a notice escapes the stub
+printf '#!/bin/sh\necho "$@" >> "%s/notify.log"\n' "$T" > "$T/bin/notify-send"; chmod +x "$T/bin/notify-send"
 cat > "$T/bin/gh" <<EOF
 #!/bin/sh
 echo "\$*" >> "$T/gh.log"
@@ -117,5 +119,6 @@ AGENT_CMD='cat; echo "# Today"' "$R/bin/vault-brief" "$V"; ok "brief: exit 0" $?
 grep -q "^# Today" "$V/Today.md" && grep -q "^prompt" "$V/Today.md"; ok "brief: agent got the prompt, Today.md written" $?
 echo keep > "$V/Today.md"
 AGENT_CMD=false "$R/bin/vault-brief" "$V" 2>/dev/null; [ $? = 1 ]; ok "brief: agent failure exits 1" $?
+grep -q 'no daily brief' "$T/notify.log"; ok "brief: failure notice goes to the stub" $?
 [ "$(cat "$V/Today.md")" = keep ]; ok "brief: failure leaves Today.md unchanged" $?
 [ $fails = 0 ] && echo "all passed" || { echo "$fails failed"; exit 1; }
