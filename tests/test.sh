@@ -14,6 +14,9 @@ ok() { if [ "$2" = 0 ]; then echo "ok    $1"; else echo "WRONG $1"; fails=$((fai
 remote_has() { git -C "$O" ls-tree -r --name-only main | grep -qx "$1"; }
 
 "$R/setup.sh" --vault "$V" --remote "$O" --no-timer >/dev/null; ok "setup: exit 0" $?
+BUSINESS_AI_PLATFORM=macos "$R/setup.sh" --vault "$T/pv" --no-timer --no-hook 2>&1 | grep -qx 'platform: macos'; ok "setup: reports the faked platform" $?
+"$R/setup.sh" --vault "$T/pv" --no-timer --no-hook 2>&1 | grep -qE '^platform: (linux|macos|wsl)$'; ok "setup: reports a detected platform" $?
+[ -x "$HOME/.local/bin/vault-notify" ]; ok "setup: notify helper installed" $?
 [ -f "$V/Home.md" ] && [ -f "$V/Work/Decisions/Decision log.md" ]; ok "setup: skeleton copied" $?
 remote_has Home.md; ok "setup: vault on the remote" $?
 ! remote_has Personal/README.md; ok "setup: Personal/ never on the remote" $?
@@ -47,6 +50,12 @@ remote_has Work/note.md; ok "sync: change reached the remote" $?
 echo 'secret' > "$V/Personal/private.md"; VAULT_DIR="$V" "$S" 2>/dev/null
 ! remote_has Personal/private.md; ok "sync: Personal/ stays local" $?
 
+# Without notify-send the installed commands (standalone, own PATH) must still run and fall back to stderr.
+printf 'key = AKIA%s\n' "$(printf 'A%.0s' {1..16})" > "$V/leak.md"
+mkdir -p "$T/nonotify"; for c in bash env git python3 awk grep cut sort tr date dirname sed cat; do ln -sf "$(command -v $c)" "$T/nonotify/$c"; done
+: > "$T/notify.log"; env PATH="$T/nonotify" VAULT_DIR="$V" "$S" 2>"$T/err2"; [ $? = 1 ]; ok "notice: secret still stops without notify-send" $?
+grep -q 'Vault: possible secret' "$T/err2" && ! grep -q AKIA "$T/err2" && [ ! -s "$T/notify.log" ]; ok "notice: helper falls back to stderr" $?
+rm "$V/leak.md"
 echo "key = AKIA$(printf 'A%.0s' {1..16})" > "$V/leak.md"
 VAULT_DIR="$V" "$S" 2>"$T/err"; [ $? = 1 ]; ok "secret: exit 1" $?
 ! remote_has leak.md; ok "secret: not on the remote" $?

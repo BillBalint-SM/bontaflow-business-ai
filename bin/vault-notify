@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+# The one desktop notice for every vault command. Usage: vault-notify TITLE BODY
+# notify-send when present, otherwise stderr only. Never fails the caller.
+if command -v notify-send >/dev/null; then notify-send -u critical "$1" "$2" || true; else echo "$1: $2" >&2; fi

@@ -3,7 +3,7 @@
 # Usage: vault-sync [VAULT_DIR]   (or set VAULT_DIR). Without a remote it only commits.
 set -euo pipefail
 cd "${1:-${VAULT_DIR:?set VAULT_DIR or pass the vault folder}}"
-notify() { command -v notify-send >/dev/null && notify-send -u critical "$1" "$2" || true; }
+notify() { "$(dirname "${BASH_SOURCE[0]}")/vault-notify" "$@"; }
 git add -A
 # Secret filter: never commit obvious secrets (shortcut: regex list, not gitleaks; extend when a new key type appears).
 pat='-----BEGIN [A-Z ]*PRIVATE KEY-----|AKIA[0-9A-Z]{16}|gh[pousr]_[A-Za-z0-9]{36,}|github_pat_|xox[baprs]-|AIza[0-9A-Za-z_-]{35}|sk-[A-Za-z0-9_-]{20,}|sk-ant-|[Pp][Aa][Ss][Ss][Ww][Oo][Rr][Dd][[:space:]]*[:=][[:space:]]*[^[:space:]]{6,}'
