@@ -5,7 +5,8 @@ matching rule wins in OpenCode). An unreadable file is left untouched."""
 import json, pathlib, shutil, sys
 
 # "git * push *" also catches "git -C dir push"; it may deny a harmless command such as a commit message saying push.
-DENY = ["git push *", "git * push *", "gh pr create *", "gh pr merge *", "gh pr close *", "gh pr ready *", "gh repo create *",
+DENY = ["git push *", "git * push *", "gh pr create *", "gh pr merge *", "gh pr close *", "gh pr ready *", "glab mr create *", "glab mr new *", "glab mr merge *", "glab mr accept *",
+        "glab mr close *", "glab mr reopen *", "gh repo create *",
         "gh repo delete *", "gh repo edit *", "gh release create *", "gh workflow run *"]
 path = pathlib.Path(sys.argv[1])
 try:

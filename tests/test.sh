@@ -5,6 +5,7 @@ R="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 export HOME=$T/home GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t
 mkdir -p "$HOME" "$T/bin"
+unset DBUS_SESSION_BUS_ADDRESS  # no path to the real desktop, even if a notice escapes the stub
 printf '#!/bin/sh\necho "$@" >> "%s/notify.log"\n' "$T" > "$T/bin/notify-send"; chmod +x "$T/bin/notify-send"
 export PATH=$T/bin:$PATH
 # Most checks look at the systemd units; the launchd branch has its own checks below. Both run on every runner.

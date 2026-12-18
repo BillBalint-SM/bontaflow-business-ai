@@ -1,10 +1,12 @@
 #!/usr/bin/env bash
 # Checks bin/ship, hooks/guard-git.py, hooks/register.py and bin/vault-brief offline: a local bare "origin"
-# and a stub gh that only logs its calls. Never touches real repos or settings.
+# and a stub gh that only logs its calls. Never touches real repos, settings or the desktop: notify-send is stubbed.
 R="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 export HOME=$T/home GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t
 mkdir -p "$HOME" "$T/bin"
+unset DBUS_SESSION_BUS_ADDRESS  # no path to the real desktop, even if a notice escapes the stub
+printf '#!/bin/sh\necho "$@" >> "%s/notify.log"\n' "$T" > "$T/bin/notify-send"; chmod +x "$T/bin/notify-send"
 cat > "$T/bin/gh" <<EOF
 #!/bin/sh
 echo "\$*" >> "$T/gh.log"
@@ -57,7 +59,7 @@ git remote set-url origin "git@git.example.org:grp/site.git"; git config --add u
 : > "$T/gh.log"; git switch -qc other-host; echo o > o.js; git add -A; git commit -qm o
 out="$("$S" --merge 2>&1)"; rc=$?; [ $rc = 4 ]; ok "unknown host: exit 4" $?
 pushed other-host; ok "unknown host: branch pushed" $?
-grep -q "not github.com" <<<"$out" && grep -q "https://git.example.org/grp/site" <<<"$out"; ok "unknown host: reason and web address printed" $?
+grep -q "not github.com or a GitLab host" <<<"$out" && grep -q "https://git.example.org/grp/site" <<<"$out"; ok "unknown host: reason and web address printed" $?
 [ ! -s "$T/gh.log" ]; ok "unknown host: gh never called" $?
 git remote set-url origin "ssh://git@git.example.org:2222/grp/site.git"; git config --add url."$O".insteadOf "ssh://git@git.example.org:2222/grp/site.git"
 git commit -q --allow-empty -m again; out="$("$S" 2>&1)"; [ $? = 4 ] && grep -q "Open it at: https://git.example.org/grp/site$" <<<"$out"; ok "ssh:// url with port: web address without port" $?
@@ -65,12 +67,36 @@ git remote set-url origin https://github.com/o/site.git
 mkdir "$T/nogh"; for t in git bash sh sed awk grep tr basename dirname cat; do ln -s "$(command -v $t)" "$T/nogh/$t"; done
 git commit -q --allow-empty -m third; out="$(PATH=$T/nogh "$S" 2>&1)"; [ $? = 4 ] && grep -q "GitHub CLI (gh) is not installed" <<<"$out"; ok "missing gh on a GitHub remote: exit 4 naming it" $?
 
+# GitLab: glab stub that only logs; "mr view" fails (no merge request yet)
+cat > "$T/bin/glab" <<EOF
+#!/bin/sh
+echo "\$*" >> "$T/glab.log"
+[ "\$1 \$2" = "mr view" ] && exit 1
+exit 0
+EOF
+chmod +x "$T/bin/glab"
+git remote set-url origin https://gitlab.example.org/g/site.git; git config --add url."$O".insteadOf https://gitlab.example.org/g/site.git
+: > "$T/glab.log"; : > "$T/gh.log"; git switch -q main; git switch -qc gl-plain; echo p > p.js; git add -A; git commit -qm p
+"$S" >/dev/null 2>&1; ok "gitlab: plain ship exits 0" $?
+grep -q "^mr create .*--source-branch gl-plain" "$T/glab.log" && ! grep -q "^mr merge" "$T/glab.log"; ok "gitlab: merge request opened, not merged" $?
+[ ! -s "$T/gh.log" ]; ok "gitlab: gh never called" $?
+git switch -q main; git switch -qc gl-auto; mkdir -p docs; echo g > docs/g.md; git add -A; git commit -qm g
+: > "$T/glab.log"; "$S" --auto >/dev/null 2>&1; ok "gitlab: auto inside the scope exits 0" $?
+grep -q "^mr create" "$T/glab.log" && grep -q "^mr merge gl-auto --yes" "$T/glab.log"; ok "gitlab: auto opens and merges the merge request" $?
+git switch -q main; git switch -qc gl-out; echo o > out.js; git add -A; git commit -qm o
+: > "$T/glab.log"; "$S" --auto >/dev/null 2>&1; [ $? = 3 ]; ok "gitlab: auto outside the scope refused" $?
+! pushed gl-out && [ ! -s "$T/glab.log" ]; ok "gitlab: refused auto pushes nothing, glab not called" $?
+git switch -q main; git switch -qc gl-nocli; echo n > n.js; git add -A; git commit -qm n
+out="$(PATH=$T/nogh "$S" 2>&1)"; [ $? = 4 ] && grep -q "GitLab CLI (glab) is not installed" <<<"$out"; ok "missing glab on a GitLab remote: exit 4 naming it" $?
+git remote set-url origin https://github.com/o/site.git
+
 G="$R/hooks/guard-git.py"
 deny() { printf '{"tool_input":{"command":%s}}' "$(python3 -c 'import json,sys;print(json.dumps(sys.argv[1]))' "$1")" | python3 -I "$G" | grep -q '"deny"'; }
-for c in "git push origin main" "git -C x push" "gh pr merge 3 --merge" "gh pr create --fill" "gh repo create a/b --public"; do
+for c in "git push origin main" "git -C x push" "gh pr merge 3 --merge" "gh pr create --fill" "gh repo create a/b --public" \
+  "glab mr create --fill" "glab mr merge 3 --yes" "glab mr close 3" "glab mr accept 3" "glab -R a/b mr merge 3"; do
   deny "$c"; ok "hook denies: $c" $?
 done
-for c in "ship --auto" "git commit -m push" "git -C x pull" "gh pr view 3"; do
+for c in "ship --auto" "git commit -m push" "git -C x pull" "gh pr view 3" "glab mr view 3"; do
   ! deny "$c"; ok "hook allows: $c" $?
 done
 
@@ -85,7 +111,7 @@ echo 'not json' | python3 -I "$G" >/dev/null 2>&1; [ $? != 0 ]; ok "hook: garbag
 grep -q '"onFailure": "block"' "$J"; ok "register: hook blocks when it fails" $?
 OC=$T/opencode.json; echo '{"theme":"system","permissions":[{"action":"shell","resource":"*","effect":"ask"}]}' > "$OC"
 python3 -I "$R/hooks/register-opencode.py" "$OC" >/dev/null; python3 -I "$R/hooks/register-opencode.py" "$OC" >/dev/null
-python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); p=d["permissions"]; assert d["theme"]=="system" and p[0]["effect"]=="ask" and p[-1]["effect"]=="deny" and len(p)==12 and any(r["resource"]=="git push *" for r in p)' "$OC"
+python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); p=d["permissions"]; assert d["theme"]=="system" and p[0]["effect"]=="ask" and p[-1]["effect"]=="deny" and len(p)==18 and any(r["resource"]=="git push *" for r in p) and all(any(r["resource"]==f"glab mr {v} *" for r in p) for v in ("create","merge","close"))' "$OC"
 ok "opencode: keeps settings, deny rules once and last" $?
 
 V=$T/vault; mkdir -p "$V/.tools"; echo prompt > "$V/.tools/daily-brief-prompt.md"; echo old > "$V/Today.md"
@@ -93,5 +119,6 @@ AGENT_CMD='cat; echo "# Today"' "$R/bin/vault-brief" "$V"; ok "brief: exit 0" $?
 grep -q "^# Today" "$V/Today.md" && grep -q "^prompt" "$V/Today.md"; ok "brief: agent got the prompt, Today.md written" $?
 echo keep > "$V/Today.md"
 AGENT_CMD=false "$R/bin/vault-brief" "$V" 2>/dev/null; [ $? = 1 ]; ok "brief: agent failure exits 1" $?
+grep -q 'no daily brief' "$T/notify.log"; ok "brief: failure notice goes to the stub" $?
 [ "$(cat "$V/Today.md")" = keep ]; ok "brief: failure leaves Today.md unchanged" $?
 [ $fails = 0 ] && echo "all passed" || { echo "$fails failed"; exit 1; }
