@@ -55,7 +55,8 @@ Setup never changes an existing vault's remote and never writes through a linked
 tests/test.sh && tests/test-ship.sh
 ```
 
-Runs setup, the sync, `ship`, the hook and the brief in a throwaway home folder against a local bare repo; your real files are not touched.
+CI runs the same two suites on Linux and macOS for every pull request and push to `main` (macOS is allowed to fail for now).
+Locally it runs setup, the sync, `ship`, the hook and the brief in a throwaway home folder against a local bare repo; your real files are not touched.
 `tests/test-systemd.sh` (opt-in) runs the sync and brief services once under your real user systemd,
 with two temporary `bai-selftest-*` units that it removes again.
 
