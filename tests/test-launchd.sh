@@ -4,7 +4,9 @@
 # full of characters XML treats specially, then unloads and removes them. Touches nothing else of the user's setup.
 R="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 T=$(mktemp -d); A="$HOME/Library/LaunchAgents"; dom="gui/$(id -u)"; id="bai-selftest-$$"
+own=0  # 1 once setup loaded the real labels below; only then are they ours to unload
 cleanup() { for u in brief sync; do launchctl bootout "$dom/$id.$u" 2>/dev/null; rm -f "$A/$id.$u.plist"; done
+  [ $own = 1 ] && for u in sync brief; do launchctl bootout "$dom/local.business-ai.vault-$u" 2>/dev/null; done
   rm -rf "$T"; }
 trap cleanup EXIT
 fails=0
@@ -32,5 +34,20 @@ grep -qF '# Today from 50% & "quoted" <x>' "$V/Today.md"; ok "brief: agent comma
 grep -qF "The vault is the folder $V." "$V/Today.md"; ok "brief: vault path reached the script intact" $?
 launchctl bootstrap "$dom" "$A/$id.sync.plist"; ok "sync agent: loaded" $?
 wait_for 'git -C "$O" show main:Today.md 2>/dev/null | grep -qF "# Today from"'; ok "sync: ran at load, the brief's commit is on the remote" $?
+
+# setup itself, with a throwaway HOME: loads both agents, and a rerun replaces them. Skipped when this user already
+# has the real agents, so their setup is never touched.
+if launchctl print "$dom/local.business-ai.vault-sync" >/dev/null 2>&1; then echo "skip  setup load: real agents present"
+else
+  own=1; H="$T/home"; mkdir -p "$H"
+  st() { HOME="$H" PATH="$B:$PATH" "$R/setup.sh" --vault "$T/sv" --agent-cmd fake-agent --no-hook >/dev/null 2>"$T/setup.err"; }
+  loaded() { launchctl print "$dom/local.business-ai.vault-sync" >/dev/null 2>&1 \
+    && launchctl print "$dom/local.business-ai.vault-brief" >/dev/null 2>&1; }
+  st; ok "setup: exit 0" $?
+  loaded; ok "setup: both agents loaded" $?
+  st; ok "setup again: replaced cleanly, exit 0" $?
+  loaded; ok "setup again: both agents loaded" $?
+  [ -s "$T/setup.err" ] && cat "$T/setup.err"
+fi
 [ $fails = 0 ] && echo "all passed" || { for u in brief sync; do echo "--- $u stderr:"; cat "$T/$u.err" 2>/dev/null; done
   echo "$fails failed"; exit 1; }

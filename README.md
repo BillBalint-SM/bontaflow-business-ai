@@ -11,7 +11,7 @@ same state.
   (the rules agents follow), a Decision log and an Approval log, a link checker (`.tools/check-links.py`) and a
   git-ignored `Personal/` folder that never leaves your computer.
 - **Agent skill** (`template/skill/`): tells the agent where the vault is and how to use it.
-- **Timed sync** (`bin/vault-sync`, `systemd/`): every 5 minutes it commits, rebases on the remote and pushes,
+- **Timed sync** (`bin/vault-sync`, `systemd/` on Linux, `launchd/` on macOS): every 5 minutes it commits, rebases on the remote and pushes,
   then checks the links. It refuses to commit obvious secrets (API keys, private keys, passwords), and it stops
   with a desktop notice on a conflict instead of overwriting anything.
 - **Daily brief** (`bin/vault-brief`): every morning at 07:00 the agent reads the vault and writes `Today.md`:
@@ -24,7 +24,8 @@ same state.
 
 ## Requirements
 
-Linux with systemd (user timers), `git`, `python3`, Obsidian, and `gh` (signed in) for `ship`.
+Linux with systemd (user timers) or macOS (launchd user agents; the system bash 3.2 and BSD tools are enough),
+`git`, `python3`, Obsidian, and `gh` (signed in) for `ship`.
 
 ## Agents
 
@@ -55,14 +56,20 @@ Setup never changes an existing vault's remote and never writes through a linked
 tests/test.sh && tests/test-ship.sh
 ```
 
-CI runs the same two suites on Linux and macOS for every pull request and push to `main` (macOS is allowed to fail for now).
+CI runs the same two suites on Linux and macOS for every pull request and push to `main`; on macOS with the system
+bash 3.2 and BSD tools, plus `tests/test-launchd.sh`.
 Locally it runs setup, the sync, `ship`, the hook and the brief in a throwaway home folder against a local bare repo; your real files are not touched.
 `tests/test-systemd.sh` (opt-in) runs the sync and brief services once under your real user systemd,
-with two temporary `bai-selftest-*` units that it removes again.
+with two temporary `bai-selftest-*` units that it removes again. `tests/test-launchd.sh` (opt-in, macOS) does the
+same under launchd with two temporary `bai-selftest-*` agents in `~/Library/LaunchAgents`.
 
 ## Limits
 
-- Linux only for now. Setup prints the detected platform (linux, macos, wsl); macOS and WSL support is still to come.
+- Linux and macOS. Setup prints the detected platform (linux, macos, wsl); WSL support is still to come.
+- On macOS the agents `local.business-ai.vault-sync` and `local.business-ai.vault-brief` live in
+  `~/Library/LaunchAgents`. Both run at load (login, or a setup rerun), so the brief is also rewritten then; launchd
+  runs a 07:00 brief missed during sleep on wake; one missed while the Mac was off runs at the next login.
+  Notices use `osascript`; macOS may ask once to allow notifications.
 - The secret filter is a pattern list, not a full scanner. Keep secrets out of the vault.
 - The guard is a rail, not a lock: it stops an agent from pushing or merging directly, but the agent can still run
   `ship --merge`, or edit the ship policy and its own settings. The rule that `ship --merge` waits for your yes is

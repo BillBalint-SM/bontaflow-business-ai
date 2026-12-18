@@ -10,8 +10,6 @@ jobs:
       matrix:
         os: [ubuntu-latest, macos-latest]
     runs-on: ${{ matrix.os }}
-    # macOS is allowed to fail until the macOS ticket lands.
-    continue-on-error: ${{ matrix.os == 'macos-latest' }}
     steps:
       - uses: actions/checkout@v4
       # Run on what a Mac ships: the system bash 3.2 and BSD tools, not the runner's Homebrew ones.

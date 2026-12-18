@@ -2,7 +2,7 @@
 
 ## Works today
 
-- Vault skeleton, agent skill, 5-minute git sync with a secret filter and a link check, `setup.sh` (Linux, systemd).
+- Vault skeleton, agent skill, 5-minute git sync with a secret filter and a link check, `setup.sh` (Linux with systemd, macOS with launchd).
 - Repo handling: `ship` with a per-repo auto-merge policy and a `.ship-check` gate; the agent guard blocks a direct
   push, pull request, merge and repo change.
 - Daily brief at 07:00 (`vault-brief`), for any agent with a one-shot command, pinned to the vault folder.
@@ -11,9 +11,9 @@
   untested.
 
 Checks: `tests/test.sh` and `tests/test-ship.sh` (offline, throwaway HOME, stub `gh`); `tests/test-systemd.sh` opt-in
-under the real user systemd.
+under the real user systemd; `tests/test-launchd.sh` the same under launchd (macOS CI).
 
 ## Open
 
 1. Installers and real-run checks for Codex, Gemini CLI, Cursor and Copilot CLI.
-2. macOS and Windows: the timers use systemd user units today.
+2. Windows (WSL2): setup does not check for systemd in WSL yet.
