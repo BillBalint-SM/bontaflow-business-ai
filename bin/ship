@@ -4,8 +4,8 @@
 #   ship            push and open the pull request only
 #   ship --auto     also merge, but only if every changed file matches this repo's line in the ship policy
 #   ship --merge    also merge; for changes the owner approved (record the approval in the vault's Approval log)
-# Pull requests and merges go through the GitHub CLI and only for github.com remotes. Any other host, or a missing
-# GitHub CLI, means push only: ship prints where to open the review and exits 4.
+# Reviews go through the GitHub CLI (gh) for github.com remotes and the GitLab CLI (glab) for hosts whose name
+# contains "gitlab". Any other host, or a missing CLI, means push only: ship prints where to open the review, exit 4.
 # Check: the one-line command in .ship-check at the repo root, if that file exists.
 # Policy: ${SHIP_POLICY:-~/.config/business-ai/ship-policy}, lines "<repo folder name> <extended regex of paths>".
 # Exit 3: refused, nothing pushed. Exit 4: pushed, review not opened.
@@ -55,14 +55,20 @@ pushed_only() {
   echo "ship: pushed $branch; review not opened: $1. Open it at: $where" >&2
   exit 4
 }
-[ "$host" = github.com ] || pushed_only "${host:-the remote} is not github.com, so ship only pushes"
-command -v gh >/dev/null || pushed_only "the GitHub CLI (gh) is not installed"
-if ! gh pr view "$branch" --json url -q .url 2>/dev/null; then
-  gh pr create --fill --base "${base#origin/}" --head "$branch"
+case "$host" in
+  github.com) cli=gh; name="the GitHub CLI (gh)" ;;
+  *gitlab*) cli=glab; name="the GitLab CLI (glab)" ;;
+  *) pushed_only "${host:-the remote} is not github.com or a GitLab host, so ship only pushes" ;;
+esac
+command -v "$cli" >/dev/null || pushed_only "$name is not installed"
+if [ "$cli" = gh ]; then
+  gh pr view "$branch" --json url -q .url 2>/dev/null || gh pr create --fill --base "${base#origin/}" --head "$branch"
+else
+  glab mr view "$branch" >/dev/null 2>&1 || glab mr create --fill --yes --target-branch "${base#origin/}" --source-branch "$branch"
 fi
 if [ -n "$mode" ]; then
   echo "== merge"
-  gh pr merge "$branch" --merge
+  if [ "$cli" = gh ]; then gh pr merge "$branch" --merge; else glab mr merge "$branch" --yes; fi
   # In a linked worktree the base branch is checked out elsewhere: only fetch; the worktree is the owner's to remove.
   if [ "$(git rev-parse --absolute-git-dir)" = "$(git rev-parse --path-format=absolute --git-common-dir)" ]; then
     git switch -q "${base#origin/}" && git pull -q --ff-only
