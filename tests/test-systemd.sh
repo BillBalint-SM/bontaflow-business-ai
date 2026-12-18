@@ -14,7 +14,8 @@ mkdir -p "$B"
 cp -r "$R/template/vault/." "$V/" 2>/dev/null || { mkdir -p "$V"; cp -r "$R/template/vault/." "$V/"; }
 git init -q --bare -b main "$O"
 git -C "$V" init -q -b main; git -C "$V" remote add origin "$O"
-git -C "$V" -c user.name=t -c user.email=t@t add -A; git -C "$V" -c user.name=t -c user.email=t@t commit -qm seed
+git -C "$V" config user.name t; git -C "$V" config user.email t@t
+git -C "$V" add -A; git -C "$V" commit -qm seed
 # A fake agent that echoes its argument and the first prompt line, so the test sees what systemd passed through.
 printf '#!/bin/sh\necho "# Today from $1"; head -n1\n' > "$B/fake-agent"; chmod +x "$B/fake-agent"
 agent='fake-agent "50% \"quoted\""'
@@ -22,8 +23,6 @@ for u in vault-brief vault-sync; do
   python3 -I "$R/lib/fill.py" "$R/systemd/$u.service" "$V" "$agent" "$B" \
     | sed "s|%h/.local/bin/$u|$R/bin/$u|" > "$U/bai-selftest-${u#vault-}.service"
 done
-# The sync service needs git identity and no desktop notices in a test.
-sed -i '/^\[Service\]/a Environment="GIT_AUTHOR_NAME=t" "GIT_AUTHOR_EMAIL=t@t" "GIT_COMMITTER_NAME=t" "GIT_COMMITTER_EMAIL=t@t"' "$U/bai-selftest-sync.service"
 systemctl --user daemon-reload
 
 systemctl --user start bai-selftest-brief.service; ok "brief service: run succeeded" $?

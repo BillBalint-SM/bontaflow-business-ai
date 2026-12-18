@@ -10,9 +10,16 @@ jobs:
       matrix:
         os: [ubuntu-latest, macos-latest]
     runs-on: ${{ matrix.os }}
-    # macOS is allowed to fail until the macOS ticket lands.
-    continue-on-error: ${{ matrix.os == 'macos-latest' }}
     steps:
       - uses: actions/checkout@v4
+      # Run on what a Mac ships: the system bash 3.2 and BSD tools, not the runner's Homebrew ones.
+      - if: runner.os == 'macOS'
+        run: printf '/bin\n/usr/bin\n' >> "$GITHUB_PATH"
+      - if: runner.os == 'macOS'
+        run: |
+          bash --version | head -n1; command -v bash sed grep git python3
+          launchctl print "gui/$(id -u)" 2>&1 | head -n3 || true
       - run: tests/test.sh
       - run: tests/test-ship.sh
+      - if: runner.os == 'macOS'
+        run: tests/test-launchd.sh

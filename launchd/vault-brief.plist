@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>Label</key>
+	<string>local.business-ai.vault-brief</string>
+	<key>ProgramArguments</key>
+	<array>
+		<string>{{BIN_DIR}}/vault-brief</string>
+	</array>
+	<key>EnvironmentVariables</key>
+	<dict>
+		<key>VAULT_DIR</key>
+		<string>{{VAULT_DIR}}</string>
+		<key>AGENT_CMD</key>
+		<string>{{AGENT_CMD}}</string>
+		<key>PATH</key>
+		<string>{{AGENT_DIR}}:{{BIN_DIR}}:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin</string>
+	</dict>
+	<key>StartCalendarInterval</key>
+	<dict>
+		<key>Hour</key>
+		<integer>7</integer>
+		<key>Minute</key>
+		<integer>0</integer>
+	</dict>
+	<key>RunAtLoad</key>
+	<true/>
+</dict>
+</plist>
