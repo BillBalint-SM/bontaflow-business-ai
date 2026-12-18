@@ -110,6 +110,8 @@ pairs.append((tpl / "skill/SKILL.md", skill))
 for en, hu in pairs:
     e, h = en.read_text(encoding="utf-8"), hu.read_text(encoding="utf-8")
     if links(e) != links(h): bad.append(f"{hu.name}: link targets differ")
+    rules = lambda t: [l for l in t.splitlines() if l.strip() and not l.startswith("#")]
+    if en.name == ".gitignore" and rules(e) != rules(h): bad.append(".gitignore: ignore rules differ")
     bad += [f"{hu.name}: {l}" for l in sorted(lines(en) & lines(hu)) if not SAME.match(l)]
 if bad: print("\n".join(bad))
 PY2
@@ -117,7 +119,7 @@ PY2
 [ -z "$(leaks "$HUV" "$HH/.claude/skills/business-vault/SKILL.md")" ]; ok "lang hu: same files and links, no English template line" $?
 leaks "$HUV" "$HH/.claude/skills/business-vault/SKILL.md" | sed 's/^/      /'
 grep -qxF "A vaultom helye: $HUV" "$HH/.claude/skills/business-vault/SKILL.md"; ok "lang hu: Hungarian skill names the vault" $?
-[ -n "$(leaks "$V" "$HOME/.claude/skills/business-vault/SKILL.md")" ]; ok "lang hu: the check reports English lines (run on an English vault)" $?
+leaks "$V" "$HOME/.claude/skills/business-vault/SKILL.md" | grep -qxF 'Finance.md: - (Add facts here, each with its date and source.)'; ok "lang hu: the check reports English lines (run on an English vault)" $?
 
 # macOS: two launchd agents, values XML-escaped, loaded through launchctl (stubbed) and replaced on a rerun.
 HM=$T/hm; MV="$T/mac <&> \"vault\""; MA='fake-agent "a & b" <x>'
