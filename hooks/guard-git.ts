@@ -5,7 +5,10 @@ import { readFileSync } from "node:fs";
 
 // Python's Unicode \s, \S and \b (word = letter, number or _), so the patterns match as they always have.
 const SP = String.raw`[\t\n\v\f\r\x1c-\x20\x85\xa0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]`;
-const W = String.raw`[\p{L}\p{N}_]`;
+// NEW_IN_NODE: letters and digits of newer Node's Unicode that Python 3.14 (Unicode 16.0) does not assign, so not \w
+// there; without them Node 26 would see no word boundary where Python, and Node 22, see one.
+const NEW_IN_NODE = String.raw`[\u{88f}\u{c5c}\u{cdc}\u{a7ce}-\u{a7cf}\u{a7d2}\u{a7d4}\u{a7f1}\u{10940}-\u{10959}\u{10ec5}-\u{10ec7}\u{11db0}-\u{11ddb}\u{11de0}-\u{11de9}\u{16ea0}-\u{16eb8}\u{16ebb}-\u{16ed3}\u{16ff2}-\u{16ff6}\u{187f8}-\u{187ff}\u{18d09}-\u{18d1e}\u{18d80}-\u{18df2}\u{1e6c0}-\u{1e6de}\u{1e6e0}-\u{1e6e2}\u{1e6e4}-\u{1e6e5}\u{1e6e7}-\u{1e6ed}\u{1e6f0}-\u{1e6f4}\u{1e6fe}-\u{1e6ff}\u{2b73a}-\u{2b73f}\u{2cea2}-\u{2cead}\u{323b0}-\u{33479}]`;
+const W = String.raw`(?:(?!${NEW_IN_NODE})[\p{L}\p{N}_])`;
 const PY: Record<string, string> = {
   "\\s": SP,
   "\\S": SP.replace("[", "[^"),

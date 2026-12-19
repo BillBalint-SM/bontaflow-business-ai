@@ -48,6 +48,7 @@ node -e 'const fs = require("fs"), f = process.argv[1], d = JSON.parse(fs.readFi
 ok "setup over a Python install: one guard entry, on node, old file gone" $?
 [ -f "$V/.tools/check-links.ts" ] && (cd "$V" && node .tools/check-links.ts >/dev/null); ok "setup over a Python install: vault gets the TypeScript link check" $?
 grep -qF "PATH=$(dirname "$(command -v node)"):" "$HOME/.config/systemd/user/vault-sync.service"; ok "setup: sync service PATH holds Node's folder" $?
+grep -qF ":$(dirname "$(command -v node)"):" "$HOME/.config/systemd/user/vault-brief.service"; ok "setup: brief service PATH holds Node's folder (the agent's guard hook runs on it)" $?
 [ -f "$HOME/.config/business-ai/ship-policy" ]; ok "setup: ship policy placed" $?
 grep -qF 'AGENT_CMD=claude -p"' "$HOME/.config/systemd/user/vault-brief.service"; ok "setup: brief service names the agent" $?
 printf '#!/bin/sh\n' > "$T/bin/claude"; chmod +x "$T/bin/claude"; "$R/setup.sh" --vault "$V" --no-timer >/dev/null 2>&1

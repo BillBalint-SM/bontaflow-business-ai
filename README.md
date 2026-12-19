@@ -34,7 +34,7 @@ The hook, the link check and the setup helpers are TypeScript files that Node ru
 (type stripping). That needs Node 22.18 or later on the 22 line, or 23.6 or later; Node 23.0 to 23.5 and anything
 before 22.18 cannot run them, and setup stops with a message there. Checked by running them on 22.17.1 (fails),
 22.18.0, 23.5.0 (fails), 23.6.0, 24.0.0 and 26; 23.6 to 24.0 work but print an experimental-feature warning on
-stderr. Setup writes Node's folder into the sync timer's PATH: if you move or remove that Node (for example a
+stderr. Setup writes Node's folder into both timers' PATH (the link check and the agent's guard hook run on it): if you move or remove that Node (for example a
 version manager upgrade), run setup again.
 
 ## Agents
