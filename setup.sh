@@ -47,7 +47,11 @@ MSG
     exit 1
   fi
 fi
-for c in git python3; do command -v "$c" >/dev/null || { echo "setup: $c is missing" >&2; exit 1; }; done
+for c in git node; do command -v "$c" >/dev/null || { echo "setup: $c is missing" >&2; exit 1; }; done
+# The scripts are TypeScript that Node runs directly: Node 22.18 or later (23.0 to 23.5 cannot).
+node -e 'const [a, b] = process.versions.node.split(".").map(Number); process.exit(a > 23 || (a === 23 && b >= 6) || (a === 22 && b >= 18) ? 0 : 1)' \
+  || { echo "setup: Node $(node --version) is too old; install Node 22.18 or later" >&2; exit 1; }
+node_dir="$(dirname "$(command -v node)")"
 # Refuse before anything is created or pushed. A linked skill belongs to another checkout: never write through it.
 skill="$HOME/.claude/skills/business-vault"
 if [ -L "$skill" ] || [ -L "$skill/SKILL.md" ]; then echo "setup: $skill is a link; refusing to overwrite it" >&2; exit 1; fi
@@ -56,11 +60,16 @@ mkdir -p "$vault"; vault="$(cd "$vault" && pwd)"
 agent_bin="$(command -v "${agent%% *}" || true)"
 [ -n "$agent_bin" ] || echo "setup: warning: '${agent%% *}' not found; the daily brief will fail until it is installed" >&2
 agent_dir="$(dirname "${agent_bin:-/usr/bin/x}")"
-fill() { python3 -I "$here/lib/fill.py" "$1" "$vault" "$agent" "$agent_dir" "$HOME/.local/bin"; }
+fill() { node "$here/lib/fill.ts" "$1" "$vault" "$agent" "$agent_dir" "$HOME/.local/bin" "$node_dir"; }
 
 # 1. Vault: copy the skeleton into a new or empty folder; an existing vault (Home.md present) is kept as it is.
 if [ -f "$vault/Home.md" ]; then
   echo "vault: $vault already set up, kept"
+  # The sync runs the TypeScript link check; a vault made before it has only the Python one.
+  if [ ! -f "$vault/.tools/check-links.ts" ]; then
+    mkdir -p "$vault/.tools"; cp "$here/template/vault/.tools/check-links.ts" "$vault/.tools/"
+    echo "vault: link check .tools/check-links.ts added (run it with: node .tools/check-links.ts)"
+  fi
 elif [ -n "$(ls -A "$vault")" ]; then
   echo "setup: $vault is not empty and has no Home.md; refusing to write into it" >&2; exit 1
 else
@@ -129,14 +138,16 @@ conf="$HOME/.config/business-ai"; mkdir -p "$conf"
 [ -f "$conf/ship-policy" ] || cp "$here/template/ship-policy" "$conf/ship-policy"
 echo "ship: policy in $conf/ship-policy"
 if [ "$hook" = 1 ]; then
-  share="$HOME/.local/share/business-ai"; mkdir -p "$share"; install -m 755 "$here/hooks/guard-git.py" "$share/"
-  python3 -I "$here/hooks/register.py" "$HOME/.claude/settings.json" "$share/guard-git.py"
+  share="$HOME/.local/share/business-ai"; mkdir -p "$share"; install -m 755 "$here/hooks/guard-git.ts" "$share/"
+  # register.ts switches an earlier entry for the Python guard to the TypeScript one; then the old file can go.
+  node "$here/hooks/register.ts" "$HOME/.claude/settings.json" "$share/guard-git.ts"
+  rm -f "$share/guard-git.py"
   # OpenCode reads the Claude skill folder itself; it needs only its own deny rules.
   if command -v opencode >/dev/null; then
     if [ -f "$HOME/.config/opencode/opencode.jsonc" ]; then
-      echo "opencode: opencode.jsonc found; add the deny rules by hand (see hooks/register-opencode.py)"
+      echo "opencode: opencode.jsonc found; add the deny rules by hand (see hooks/register-opencode.ts)"
     else
-      python3 -I "$here/hooks/register-opencode.py" "$HOME/.config/opencode/opencode.json" || true
+      node "$here/hooks/register-opencode.ts" "$HOME/.config/opencode/opencode.json" || true
     fi
   fi
 fi

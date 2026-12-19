@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Checks bin/ship, hooks/guard-git.py, hooks/register.py and bin/vault-brief offline: a local bare "origin"
+# Checks bin/ship, hooks/guard-git.ts, hooks/register.ts and bin/vault-brief offline: a local bare "origin"
 # and a stub gh that only logs its calls. Never touches real repos, settings or the desktop: notify-send is stubbed.
 R="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
@@ -90,8 +90,8 @@ git switch -q main; git switch -qc gl-nocli; echo n > n.js; git add -A; git comm
 out="$(PATH=$T/nogh "$S" 2>&1)"; [ $? = 4 ] && grep -q "GitLab CLI (glab) is not installed" <<<"$out"; ok "missing glab on a GitLab remote: exit 4 naming it" $?
 git remote set-url origin https://github.com/o/site.git
 
-G="$R/hooks/guard-git.py"
-deny() { printf '{"tool_input":{"command":%s}}' "$(python3 -c 'import json,sys;print(json.dumps(sys.argv[1]))' "$1")" | python3 -I "$G" | grep -q '"deny"'; }
+G="$R/hooks/guard-git.ts"
+deny() { printf '{"tool_input":{"command":%s}}' "$(node -e 'console.log(JSON.stringify(process.argv[1]))' "$1")" | node "$G" | grep -q '"deny"'; }
 for c in "git push origin main" "git -C x push" "gh pr merge 3 --merge" "gh pr create --fill" "gh repo create a/b --public" \
   "glab mr create --fill" "glab mr merge 3 --yes" "glab mr close 3" "glab mr accept 3" "glab -R a/b mr merge 3"; do
   deny "$c"; ok "hook denies: $c" $?
@@ -101,17 +101,23 @@ for c in "ship --auto" "git commit -m push" "git -C x pull" "gh pr view 3" "glab
 done
 
 J=$T/settings.json; echo '{"model":"x","hooks":{"Stop":[]}}' > "$J"
-python3 -I "$R/hooks/register.py" "$J" /h/guard-git.py >/dev/null; python3 -I "$R/hooks/register.py" "$J" /h/guard-git.py >/dev/null
-python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); assert d["model"]=="x" and "Stop" in d["hooks"] and len(d["hooks"]["PreToolUse"])==1' "$J"
-ok "register: keeps other settings, adds the hook once" $?
-echo '{bad' > "$T/bad.json"; ! python3 -I "$R/hooks/register.py" "$T/bad.json" /h/g.py 2>/dev/null && [ "$(cat "$T/bad.json")" = '{bad' ]
+node "$R/hooks/register.ts" "$J" /h/guard-git.ts >/dev/null; node "$R/hooks/register.ts" "$J" /h/guard-git.ts >/dev/null
+node -e 'const d = JSON.parse(require("fs").readFileSync(process.argv[1])), h = d.hooks.PreToolUse[0].hooks[0]; process.exit(d.model === "x" && "Stop" in d.hooks && d.hooks.PreToolUse.length === 1 && h.command === "node" && h.args[0] === "/h/guard-git.ts" ? 0 : 1)' "$J"
+ok "register: keeps other settings, adds the node hook once" $?
+# An install from before the TypeScript port: its python3 entry is switched in place, other hooks stay.
+J2=$T/old-settings.json
+echo '{"hooks":{"PreToolUse":[{"matcher":"Edit","hooks":[{"type":"command","command":"python3","args":["/x/other.py"]}]},{"matcher":"Bash","hooks":[{"type":"command","command":"python3","args":["/h/guard-git.py"],"onFailure":"block"}]}]}}' > "$J2"
+node "$R/hooks/register.ts" "$J2" /h/guard-git.ts | grep -q 'switched'; node "$R/hooks/register.ts" "$J2" /h/guard-git.ts | grep -q 'already in'
+node -e 'const p = JSON.parse(require("fs").readFileSync(process.argv[1])).hooks.PreToolUse; process.exit(p.length === 2 && p[0].hooks[0].args[0] === "/x/other.py" && p[1].hooks[0].command === "node" && p[1].hooks[0].args[0] === "/h/guard-git.ts" && p[1].hooks[0].onFailure === "block" && !JSON.stringify(p).includes("guard-git.py") ? 0 : 1)' "$J2"
+ok "register: an old python3 guard entry becomes the node one, nothing else changes" $?
+echo '{bad' > "$T/bad.json"; ! node "$R/hooks/register.ts" "$T/bad.json" /h/g.ts 2>/dev/null && [ "$(cat "$T/bad.json")" = '{bad' ]
 ok "register: leaves invalid JSON untouched" $?
 
-echo 'not json' | python3 -I "$G" >/dev/null 2>&1; [ $? != 0 ]; ok "hook: garbage input fails (setting blocks on failure)" $?
+echo 'not json' | node "$G" >/dev/null 2>&1; [ $? != 0 ]; ok "hook: garbage input fails (setting blocks on failure)" $?
 grep -q '"onFailure": "block"' "$J"; ok "register: hook blocks when it fails" $?
 OC=$T/opencode.json; echo '{"theme":"system","permissions":[{"action":"shell","resource":"*","effect":"ask"}]}' > "$OC"
-python3 -I "$R/hooks/register-opencode.py" "$OC" >/dev/null; python3 -I "$R/hooks/register-opencode.py" "$OC" >/dev/null
-python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); p=d["permissions"]; assert d["theme"]=="system" and p[0]["effect"]=="ask" and p[-1]["effect"]=="deny" and len(p)==18 and any(r["resource"]=="git push *" for r in p) and all(any(r["resource"]==f"glab mr {v} *" for r in p) for v in ("create","merge","close"))' "$OC"
+node "$R/hooks/register-opencode.ts" "$OC" >/dev/null; node "$R/hooks/register-opencode.ts" "$OC" >/dev/null
+node -e 'const d = JSON.parse(require("fs").readFileSync(process.argv[1])), p = d.permissions, has = (r) => p.some((x) => x.resource === r); process.exit(d.theme === "system" && p[0].effect === "ask" && p.at(-1).effect === "deny" && p.length === 18 && has("git push *") && ["create", "merge", "close"].every((v) => has(`glab mr ${v} *`)) ? 0 : 1)' "$OC"
 ok "opencode: keeps settings, deny rules once and last" $?
 
 V=$T/vault; mkdir -p "$V/.tools"; echo prompt > "$V/.tools/daily-brief-prompt.md"; echo old > "$V/Today.md"

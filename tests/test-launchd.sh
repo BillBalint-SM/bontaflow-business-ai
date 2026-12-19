@@ -24,7 +24,7 @@ printf '#!/bin/sh\necho "# Today from $1"; head -n1\n' > "$B/fake-agent"; chmod 
 agent='fake-agent "50% & \"quoted\" <x>"'
 for u in brief sync; do
   f="$A/$id.$u.plist"
-  python3 -I "$R/lib/fill.py" "$R/launchd/vault-$u.plist" "$V" "$agent" "$B" "$R/bin" > "$f"
+  node "$R/lib/fill.ts" "$R/launchd/vault-$u.plist" "$V" "$agent" "$B" "$R/bin" "$(dirname "$(command -v node)")" > "$f"
   plutil -replace Label -string "$id.$u" "$f" && plutil -insert StandardErrorPath -string "$T/$u.err" "$f"
 done
 

@@ -19,6 +19,12 @@ jobs:
         run: |
           bash --version | head -n1; command -v bash sed grep git python3
           launchctl print "gui/$(id -u)" 2>&1 | head -n3 || true
+      # The oldest Node the README promises, so a newer API in the scripts fails here.
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.18.0
+      - run: npm ci
+      - run: node_modules/.bin/tsc -p .
       - run: tests/test.sh
       - run: tests/test-ship.sh
       - if: runner.os == 'macOS'

@@ -1,1 +1,1 @@
-bash tests/test.sh && bash tests/test-ship.sh
+node_modules/.bin/tsc -p . && bash tests/test.sh && bash tests/test-ship.sh

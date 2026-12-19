@@ -1,0 +1,15 @@
+{
+  "name": "business-ai",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": "^22.18.0 || >=23.6.0"
+  },
+  "scripts": {
+    "typecheck": "tsc"
+  },
+  "devDependencies": {
+    "@types/node": "~22.18.0",
+    "typescript": "^7.1.2"
+  }
+}

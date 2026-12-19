@@ -33,13 +33,22 @@ remote_has Home.md; ok "setup: vault on the remote" $?
 grep -qxF "My vault is at: $V" "$HOME/.claude/skills/business-vault/SKILL.md"; ok "setup: skill names the vault (space and & kept)" $?
 grep -qF "VAULT_DIR=$V\"" "$HOME/.config/systemd/user/vault-sync.service"; ok "setup: service names the vault" $?
 [ -x "$S" ]; ok "setup: sync script installed" $?
-(cd "$V" && python3 -I .tools/check-links.py >/dev/null); ok "skeleton: every link resolves" $?
+(cd "$V" && node .tools/check-links.ts >/dev/null); ok "skeleton: every link resolves" $?
 
 echo 'local edit' >> "$V/Home.md"
 "$R/setup.sh" --vault "$V" --no-timer >/dev/null; ok "setup again: exit 0" $?
 grep -q 'local edit' "$V/Home.md"; ok "setup again: existing vault kept" $?
 for b in ship vault-brief; do [ -x "$HOME/.local/bin/$b" ] || false; done; ok "setup: ship and vault-brief installed" $?
-grep -q guard-git.py "$HOME/.claude/settings.json"; ok "setup: guard hook registered" $?
+grep -q guard-git.ts "$HOME/.claude/settings.json" && [ -f "$HOME/.local/share/business-ai/guard-git.ts" ]; ok "setup: guard hook registered" $?
+# An install from before the TypeScript port: Python guard and Python link check only. A rerun moves both over.
+SH="$HOME/.local/share/business-ai"; touch "$SH/guard-git.py"; rm "$V/.tools/check-links.ts"
+node -e 'const fs = require("fs"), f = process.argv[1], d = JSON.parse(fs.readFileSync(f)); const h = d.hooks.PreToolUse.find((e) => JSON.stringify(e).includes("guard-git")).hooks[0]; h.command = "python3"; h.args = [process.argv[2]]; fs.writeFileSync(f, JSON.stringify(d))' "$HOME/.claude/settings.json" "$SH/guard-git.py"
+"$R/setup.sh" --vault "$V" --no-timer >/dev/null; ok "setup over a Python install: exit 0" $?
+[ "$(grep -c guard-git "$HOME/.claude/settings.json")" = 1 ] && grep -q "\"$SH/guard-git.ts\"" "$HOME/.claude/settings.json" && grep -q '"command": "node"' "$HOME/.claude/settings.json" && [ ! -e "$SH/guard-git.py" ]
+ok "setup over a Python install: one guard entry, on node, old file gone" $?
+[ -f "$V/.tools/check-links.ts" ] && (cd "$V" && node .tools/check-links.ts >/dev/null); ok "setup over a Python install: vault gets the TypeScript link check" $?
+grep -qF "PATH=$(dirname "$(command -v node)"):" "$HOME/.config/systemd/user/vault-sync.service"; ok "setup: sync service PATH holds Node's folder" $?
+grep -qF ":$(dirname "$(command -v node)"):" "$HOME/.config/systemd/user/vault-brief.service"; ok "setup: brief service PATH holds Node's folder (the agent's guard hook runs on it)" $?
 [ -f "$HOME/.config/business-ai/ship-policy" ]; ok "setup: ship policy placed" $?
 grep -qF 'AGENT_CMD=claude -p"' "$HOME/.config/systemd/user/vault-brief.service"; ok "setup: brief service names the agent" $?
 printf '#!/bin/sh\n' > "$T/bin/claude"; chmod +x "$T/bin/claude"; "$R/setup.sh" --vault "$V" --no-timer >/dev/null 2>&1
@@ -62,7 +71,7 @@ echo 'secret' > "$V/Personal/private.md"; VAULT_DIR="$V" "$S" 2>/dev/null
 
 # Without notify-send the installed commands (standalone, own PATH) must still run and fall back to stderr.
 printf 'key = AKIA%s\n' "$(printf 'A%.0s' {1..16})" > "$V/leak.md"
-mkdir -p "$T/nonotify"; for c in bash env git python3 awk grep cut sort tr date dirname sed cat; do ln -sf "$(command -v $c)" "$T/nonotify/$c"; done
+mkdir -p "$T/nonotify"; for c in bash env git node awk grep cut sort tr date dirname sed cat; do ln -sf "$(command -v $c)" "$T/nonotify/$c"; done
 : > "$T/notify.log"; env PATH="$T/nonotify" VAULT_DIR="$V" "$S" 2>"$T/err2"; [ $? = 1 ]; ok "notice: secret still stops without notify-send" $?
 grep -q 'Vault: possible secret' "$T/err2" && ! grep -q AKIA "$T/err2" && [ ! -s "$T/notify.log" ]; ok "notice: helper falls back to stderr" $?
 rm "$V/leak.md"
@@ -88,7 +97,7 @@ echo m2 >> "$L/Work/m.md"; VAULT_DIR="$L" "$S" 2>/dev/null; ok "sync again (now 
 HH=$T/hh; mkdir "$HH"; HUV="$T/hu vault"
 ! HOME=$HH "$R/setup.sh" --vault "$HUV" --lang de --no-timer --no-hook >/dev/null 2>&1 && [ ! -e "$HUV" ]; ok "lang: unknown language refused before anything is written" $?
 HOME=$HH "$R/setup.sh" --vault "$HUV" --lang hu --no-timer --no-hook >/dev/null; ok "lang hu: setup exit 0" $?
-(cd "$HUV" && python3 -I .tools/check-links.py >/dev/null); ok "lang hu: every link resolves" $?
+(cd "$HUV" && node .tools/check-links.ts >/dev/null); ok "lang hu: every link resolves" $?
 # Compares the skeleton (and installed skill) of a fresh vault with the English templates: prints each leaked line.
 leaks() {
 python3 -I - "$R/template" "$1" "$2" <<'PY2'
@@ -105,7 +114,7 @@ bad = []
 en_files = sorted(p.relative_to(en_root) for p in en_root.rglob("*") if p.is_file())
 got = sorted(p.relative_to(vault) for p in vault.rglob("*") if p.is_file() and ".git" not in p.relative_to(vault).parts)
 if en_files != got: bad.append(f"files differ: {sorted(set(en_files) ^ set(got))}")
-pairs = [(en_root / f, vault / f) for f in en_files if f.suffix in (".md", "") and f.name != "check-links.py"]
+pairs = [(en_root / f, vault / f) for f in en_files if f.suffix in (".md", "") and f.name != "check-links.ts"]
 pairs.append((tpl / "skill/SKILL.md", skill))
 for en, hu in pairs:
     e, h = en.read_text(encoding="utf-8"), hu.read_text(encoding="utf-8")

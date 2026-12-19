@@ -15,7 +15,7 @@
 		<key>AGENT_CMD</key>
 		<string>{{AGENT_CMD}}</string>
 		<key>PATH</key>
-		<string>{{AGENT_DIR}}:{{BIN_DIR}}:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin</string>
+		<string>{{AGENT_DIR}}:{{NODE_DIR}}:{{BIN_DIR}}:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin</string>
 	</dict>
 	<key>StartCalendarInterval</key>
 	<dict>

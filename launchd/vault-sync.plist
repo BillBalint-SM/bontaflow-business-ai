@@ -13,7 +13,7 @@
 		<key>VAULT_DIR</key>
 		<string>{{VAULT_DIR}}</string>
 		<key>PATH</key>
-		<string>{{BIN_DIR}}:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin</string>
+		<string>{{BIN_DIR}}:{{NODE_DIR}}:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin</string>
 	</dict>
 	<key>StartInterval</key>
 	<integer>300</integer>

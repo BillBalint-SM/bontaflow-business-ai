@@ -28,7 +28,7 @@ if git remote get-url origin >/dev/null 2>&1; then
   git push -q -u origin "$branch"
 fi
 # Link check after the push: report, never block the backup.
-if ! out=$(python3 -I .tools/check-links.py); then
+if ! out=$(node .tools/check-links.ts); then
   echo "vault sync: broken links: $out" >&2
   notify "Vault: broken links" "$out"
 fi
