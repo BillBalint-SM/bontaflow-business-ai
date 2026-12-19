@@ -21,7 +21,9 @@ try {
   console.error(`opencode: ${path} is not plain JSON; not changed. Add shell deny rules for: ${DENY.join(", ")}`);
   process.exit(1);
 }
-const fail = (what: string): never => { throw new TypeError(`${path}: ${what} has an unexpected type`); };
+function fail(what: string): never {
+  throw new TypeError(`${path}: ${what} has an unexpected type`);
+}
 if (!isDict(data)) fail("the top level");
 const d = data as Record<string, unknown>;
 if (!Object.hasOwn(d, "permissions")) d.permissions = [];

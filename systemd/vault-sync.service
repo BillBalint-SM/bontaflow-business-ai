@@ -4,4 +4,6 @@ Description=Sync the business vault with its git remote
 [Service]
 Type=oneshot
 Environment="VAULT_DIR={{VAULT_DIR}}"
+# The link check runs on Node; the timer has no login-shell PATH, so name Node's folder.
+Environment="PATH={{NODE_DIR}}:%h/.local/bin:/usr/local/bin:/usr/bin:/bin"
 ExecStart=%h/.local/bin/vault-sync

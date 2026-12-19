@@ -17,4 +17,4 @@ updated: 2026-01-01
 - A linkeket az Obsidian módján írd: `[[Jegyzet]]` vagy `[[Jegyzet#Pontos címsorszöveg]]`. Vault-jegyzetre soha ne használj Markdown-linket vagy GitHub-stílusú horgonyt. Táblázatsorra a jegyzetet az azonosítóval mint felirattal linkeld: `[[Decision log|DEC-001]]`.
 - Push, pull request és merge csak a `ship` paranccsal fut (egy hook letiltja a közvetlen parancsokat). A `ship --auto` merge-elheti azt a változást, amelyet a ship-szabályzat lefed; minden más a tulajdonos igenjére vár, utána `ship --merge`, és a jóváhagyás a [[Approval log|Jóváhagyási napló]] jegyzetbe kerül.
 - A `Today.md` a napi eligazítás, amelyet a `vault-brief` minden reggel újraír; kézzel ne szerkeszd.
-- Jegyzetek szerkesztése, átnevezése vagy áthelyezése után futtasd a `python3 .tools/check-links.py` parancsot, és javíts ki minden linket, amelyet jelez. Az időzített szinkron is futtatja, és asztali értesítést küld, ha egy link hibás.
+- Jegyzetek szerkesztése, átnevezése vagy áthelyezése után futtasd a `node .tools/check-links.ts` parancsot, és javíts ki minden linket, amelyet jelez. Az időzített szinkron is futtatja, és asztali értesítést küld, ha egy link hibás.

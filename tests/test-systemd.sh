@@ -20,7 +20,7 @@ git -C "$V" add -A; git -C "$V" commit -qm seed
 printf '#!/bin/sh\necho "# Today from $1"; head -n1\n' > "$B/fake-agent"; chmod +x "$B/fake-agent"
 agent='fake-agent "50% \"quoted\""'
 for u in vault-brief vault-sync; do
-  python3 -I "$R/lib/fill.py" "$R/systemd/$u.service" "$V" "$agent" "$B" \
+  node "$R/lib/fill.ts" "$R/systemd/$u.service" "$V" "$agent" "$B" "$R/bin" "$(dirname "$(command -v node)")" \
     | sed "s|%h/.local/bin/$u|$R/bin/$u|" > "$U/bai-selftest-${u#vault-}.service"
 done
 systemctl --user daemon-reload

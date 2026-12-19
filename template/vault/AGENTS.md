@@ -16,4 +16,4 @@ updated: 2026-01-01
 - Write links the Obsidian way: `[[Note]]` or `[[Note#Exact heading text]]`. Never use Markdown links or GitHub-style anchors to vault notes. To cite a table row, link the note with the ID as label: `[[Decision log|DEC-001]]`.
 - Push, pull request and merge run only through `ship` (a hook blocks the direct commands). `ship --auto` may merge a change the ship policy covers; anything else waits for the owner's yes, then `ship --merge`, and the approval goes to [[Approval log]].
 - `Today.md` is the daily brief, rewritten every morning by `vault-brief`; do not edit it by hand.
-- After editing, renaming or moving notes, run `python3 .tools/check-links.py` and fix every link it reports. The timed sync runs it too and raises a desktop notice when a link is broken.
+- After editing, renaming or moving notes, run `node .tools/check-links.ts` and fix every link it reports. The timed sync runs it too and raises a desktop notice when a link is broken.

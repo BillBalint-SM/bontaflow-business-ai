@@ -1,5 +1,6 @@
 // Register guard-git.ts as a Bash PreToolUse hook in a Claude Code settings file. Safe to run again.
 // Usage: register.ts SETTINGS_JSON HOOK_PATH. Keeps every other setting; an unreadable file is left untouched.
+// An entry of the earlier Python guard (python3 .../guard-git.py) is switched to this one in place.
 // A settings value of an unexpected type makes it crash (exit 1) without writing, as the earlier Python version did.
 import { copyFileSync, existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
@@ -13,10 +14,12 @@ try {
   data = existsSync(path) ? loads(readText(path).replace(/\r\n?/g, "\n")) : {};
 } catch (e) {
   if (!(e instanceof SyntaxError)) throw e;
-  console.error(`hook: ${path} is not valid JSON; not changed. Add the hook by hand: python3 ${hook}`);
+  console.error(`hook: ${path} is not valid JSON; not changed. Add the hook by hand: node ${hook}`);
   process.exit(1);
 }
-const fail = (what: string) => { throw new TypeError(`${path}: ${what} has an unexpected type`); };
+function fail(what: string): never {
+  throw new TypeError(`${path}: ${what} has an unexpected type`);
+}
 if (!isDict(data)) fail("the top level");
 const d = data as Record<string, unknown>;
 if (!Object.hasOwn(d, "hooks")) d.hooks = {};
@@ -46,13 +49,25 @@ const found = () => {
   }
   return false;
 };
-if (found()) {
+let replaced = 0;
+for (const e of Array.isArray(entries) ? entries : []) {
+  for (const h of isDict(e) && Array.isArray(e.hooks) ? e.hooks : []) {
+    if (!isDict(h)) continue;
+    const args = h.args;
+    if (h.command === "python3" && Array.isArray(args) && args.length === 1 && /(^|\/)guard-git\.py$/.test(String(args[0]))) {
+      h.command = "node";
+      h.args = [hook];
+      replaced++;
+    }
+  }
+}
+if (!replaced && found()) {
   console.log(`hook: already in ${path}`);
   process.exit(0);
 }
 if (existsSync(path)) copyFileSync(path, path + ".bak");
 if (!Array.isArray(entries)) fail("PreToolUse");
-(entries as unknown[]).push({ matcher: "Bash", hooks: [{ type: "command", command: "python3", args: [hook], onFailure: "block" }] });
+if (!replaced) (entries as unknown[]).push({ matcher: "Bash", hooks: [{ type: "command", command: "node", args: [hook], onFailure: "block" }] });
 mkdirSync(dirname(path), { recursive: true });
 writeFileSync(path, dumps(data) + "\n");
-console.log(`hook: added to ${path}`);
+console.log(replaced ? `hook: Python guard switched to ${hook} in ${path}` : `hook: added to ${path}`);

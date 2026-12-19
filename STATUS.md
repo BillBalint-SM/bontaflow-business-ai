@@ -11,7 +11,9 @@
   guard; the brief ran from the systemd unit). Codex, Gemini CLI, Cursor and Copilot CLI: manual steps in the README,
   untested.
 
-Checks: `tests/test.sh` and `tests/test-ship.sh` (offline, throwaway HOME, stub `gh`); `tests/test-systemd.sh` opt-in
+Runtime: the hook, link check and setup helpers are TypeScript run by Node 22.18 or later (23.6+ on the 23 line).
+
+Checks: `tsc`, `tests/test.sh` and `tests/test-ship.sh` (offline, throwaway HOME, stub `gh`); `tests/test-systemd.sh` opt-in
 under the real user systemd; `tests/test-launchd.sh` the same under launchd (macOS CI).
 
 ## Open
