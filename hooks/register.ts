@@ -6,6 +6,8 @@ import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from
 import { dirname } from "node:path";
 const isDict = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 // Keeps the earlier Python json.dumps(indent=2) output for non-ASCII text (\uXXXX): a settings file stays byte for byte as before (DEC-551).
+// Invalid UTF-8 stops the run, as before (DEC-551): a settings file is never rewritten with replacement characters.
+const readText = (path: string) => new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(readFileSync(path));
 const dumps = (data: unknown) => JSON.stringify(data, null, 2).replace(/[\x7f-\uffff]/g, (c) => "\\u" + c.charCodeAt(0).toString(16).padStart(4, "0"));
 
 const [path, hook] = process.argv.slice(2);
@@ -13,7 +15,7 @@ if (path === undefined || hook === undefined) throw new Error("usage: register.t
 
 let data: unknown;
 try {
-  data = existsSync(path) ? JSON.parse(readFileSync(path, "utf8").replace(/\r\n?/g, "\n")) : {};
+  data = existsSync(path) ? JSON.parse(readText(path).replace(/\r\n?/g, "\n")) : {};
 } catch (e) {
   if (!(e instanceof SyntaxError)) throw e;
   console.error(`hook: ${path} is not valid JSON; not changed. Add the hook by hand: node ${hook}`);
