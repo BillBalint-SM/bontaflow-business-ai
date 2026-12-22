@@ -2,16 +2,18 @@
 // Usage: register.ts SETTINGS_JSON HOOK_PATH. Keeps every other setting; an unreadable file is left untouched.
 // An entry of the earlier Python guard (python3 .../guard-git.py) is switched to this one in place.
 // A settings value of an unexpected type makes it crash (exit 1) without writing, as the earlier Python version did.
-import { copyFileSync, existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
-import { dumps, isDict, loads, readText } from "./pyjson.ts";
+const isDict = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
+// Keeps the earlier Python json.dumps(indent=2) output for non-ASCII text (\uXXXX): a settings file stays byte for byte as before (DEC-551).
+const dumps = (data: unknown) => JSON.stringify(data, null, 2).replace(/[\x7f-\uffff]/g, (c) => "\\u" + c.charCodeAt(0).toString(16).padStart(4, "0"));
 
 const [path, hook] = process.argv.slice(2);
 if (path === undefined || hook === undefined) throw new Error("usage: register.ts SETTINGS_JSON HOOK_PATH");
 
 let data: unknown;
 try {
-  data = existsSync(path) ? loads(readText(path).replace(/\r\n?/g, "\n")) : {};
+  data = existsSync(path) ? JSON.parse(readFileSync(path, "utf8").replace(/\r\n?/g, "\n")) : {};
 } catch (e) {
   if (!(e instanceof SyntaxError)) throw e;
   console.error(`hook: ${path} is not valid JSON; not changed. Add the hook by hand: node ${hook}`);

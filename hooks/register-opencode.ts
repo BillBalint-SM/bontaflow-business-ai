@@ -2,9 +2,11 @@
 // Usage: register-opencode.ts OPENCODE_JSON. Keeps every other setting, adds each rule once, at the end (the last
 // matching rule wins in OpenCode). An unreadable file is left untouched; a value of an unexpected type makes it crash
 // (exit 1) without writing.
-import { copyFileSync, existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
-import { dumps, isDict, loads, readText } from "./pyjson.ts";
+const isDict = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
+// Keeps the earlier Python json.dumps(indent=2) output for non-ASCII text (\uXXXX): a settings file stays byte for byte as before (DEC-551).
+const dumps = (data: unknown) => JSON.stringify(data, null, 2).replace(/[\x7f-\uffff]/g, (c) => "\\u" + c.charCodeAt(0).toString(16).padStart(4, "0"));
 
 // "git * push *" also catches "git -C dir push"; it may deny a harmless command such as a commit message saying push.
 const DENY = ["git push *", "git * push *", "gh pr create *", "gh pr merge *", "gh pr close *", "gh pr ready *", "glab mr create *", "glab mr new *", "glab mr merge *", "glab mr accept *",
@@ -15,7 +17,7 @@ if (path === undefined) throw new Error("usage: register-opencode.ts OPENCODE_JS
 
 let data: unknown;
 try {
-  data = existsSync(path) ? loads(readText(path).replace(/\r\n?/g, "\n")) : { $schema: "https://opencode.ai/config.json" };
+  data = existsSync(path) ? JSON.parse(readFileSync(path, "utf8").replace(/\r\n?/g, "\n")) : { $schema: "https://opencode.ai/config.json" };
 } catch (e) {
   if (!(e instanceof SyntaxError)) throw e;
   console.error(`opencode: ${path} is not plain JSON; not changed. Add shell deny rules for: ${DENY.join(", ")}`);
