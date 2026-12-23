@@ -1,25 +1,35 @@
 #!/usr/bin/env bash
 # Sets up the business vault system for the current user (Linux, macOS or WSL2 with systemd, Claude Code). Safe to run again.
-# Usage: ./setup.sh --vault DIR [--remote GIT_URL] [--lang en|hu] [--agent-cmd CMD] [--no-timer] [--no-hook]
-#   --agent-cmd: one-shot agent command that reads a prompt on stdin (default: "claude -p"), used by the daily brief.
+# Usage: ./setup.sh --vault DIR [--remote GIT_URL] [--lang en|hu] [--agent NAME] [--agent-cmd CMD] [--no-timer] [--no-hook]
+#   --agent: claude (default) or opencode; another name installs vault and timers and prints the manual steps.
+#   --agent-cmd: one-shot agent command that reads a prompt on stdin, used by the daily brief (default: the agent's own).
 #   --lang: language of the vault skeleton and the skill (default: en). Give it again on every rerun.
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-vault="" remote="" timer=1 hook=1 agent="claude -p" lang=en
+vault="" remote="" timer=1 hook=1 name=claude agent="" lang=en
 while [ $# -gt 0 ]; do
   case "$1" in
     --vault) vault="${2:?--vault needs a folder}"; shift 2 ;;
     --remote) remote="${2:?--remote needs a git URL}"; shift 2 ;;
     --lang) lang="${2:?--lang needs en or hu}"; shift 2 ;;
+    --agent) name="${2:?--agent needs a name}"; shift 2 ;;
     --agent-cmd) agent="${2:?--agent-cmd needs a command}"; shift 2 ;;
     --no-timer) timer=0; shift ;;
     --no-hook) hook=0; shift ;;
-    -h|--help) sed -n 2,5p "$0"; exit 0 ;;
+    -h|--help) sed -n 2,6p "$0"; exit 0 ;;
     *) echo "setup: unknown option $1" >&2; exit 2 ;;
   esac
 done
 [ -n "$vault" ] || { echo "setup: --vault DIR is required" >&2; exit 2; }
 case "$lang" in en|hu) ;; *) echo "setup: --lang must be en or hu" >&2; exit 2 ;; esac
+# Agent profiles: where the skill goes, which guard to install, and the brief's default command.
+# An unknown agent gets no skill and no guard; its brief fails with a hint rather than running another agent.
+case "$name" in
+  claude) skill="$HOME/.claude/skills/business-vault" guard=claude brief='claude -p' ;;
+  opencode) skill="$HOME/.claude/skills/business-vault" guard=claude brief='opencode run "$(cat)"' ;;
+  *) skill="" guard="" brief="echo 'vault brief: no agent command set; run setup again with --agent-cmd' >&2; false" ;;
+esac
+custom="$agent"; agent="${agent:-$brief}"
 # Other languages are overlays: the same files with translated text, copied over the English ones.
 tr_dir="$here/template/$lang"; [ "$lang" = en ] && tr_dir="$here/template"
 # Platform, detected once; it picks the scheduler. BUSINESS_AI_PLATFORM overrides detection (tests only).
@@ -53,12 +63,14 @@ node -e 'const [a, b] = process.versions.node.split(".").map(Number); process.ex
   || { echo "setup: Node $(node --version) is too old; install Node 22.18 or later" >&2; exit 1; }
 node_dir="$(dirname "$(command -v node)")"
 # Refuse before anything is created or pushed. A linked skill belongs to another checkout: never write through it.
-skill="$HOME/.claude/skills/business-vault"
 if [ -L "$skill" ] || [ -L "$skill/SKILL.md" ]; then echo "setup: $skill is a link; refusing to overwrite it" >&2; exit 1; fi
 mkdir -p "$vault"; vault="$(cd "$vault" && pwd)"
 # The timer runs without the login shell's PATH: put the agent's own folder on the brief service's PATH.
-agent_bin="$(command -v "${agent%% *}" || true)"
-[ -n "$agent_bin" ] || echo "setup: warning: '${agent%% *}' not found; the daily brief will fail until it is installed" >&2
+agent_bin=""
+if [ -n "$skill$custom" ]; then
+  agent_bin="$(command -v "${agent%% *}" || true)"
+  [ -n "$agent_bin" ] || echo "setup: warning: '${agent%% *}' not found; the daily brief will fail until it is installed" >&2
+fi
 agent_dir="$(dirname "${agent_bin:-/usr/bin/x}")"
 fill() { node "$here/lib/fill.ts" "$1" "$vault" "$agent" "$agent_dir" "$HOME/.local/bin" "$node_dir"; }
 
@@ -92,11 +104,13 @@ if [ -n "$remote" ]; then
   echo "vault: pushed to $remote"
 fi
 
-# 2. Agent skill (Claude Code). An earlier, different copy is kept as SKILL.md.bak.
-mkdir -p "$skill"
-new="$(fill "$tr_dir/skill/SKILL.md")"
-if [ -f "$skill/SKILL.md" ] && [ "$(cat "$skill/SKILL.md")" != "$new" ]; then cp "$skill/SKILL.md" "$skill/SKILL.md.bak"; fi
-printf '%s\n' "$new" > "$skill/SKILL.md"; echo "skill: $skill/SKILL.md"
+# 2. Agent skill. An earlier, different copy is kept as SKILL.md.bak.
+if [ -n "$skill" ]; then
+  mkdir -p "$skill"
+  new="$(fill "$tr_dir/skill/SKILL.md")"
+  if [ -f "$skill/SKILL.md" ] && [ "$(cat "$skill/SKILL.md")" != "$new" ]; then cp "$skill/SKILL.md" "$skill/SKILL.md.bak"; fi
+  printf '%s\n' "$new" > "$skill/SKILL.md"; echo "skill: $skill/SKILL.md"
+fi
 
 # 3. Scripts and timers: 5-minute sync, daily brief at 07:00. systemd user units on Linux and WSL, launchd user
 # agents on macOS.
@@ -133,11 +147,11 @@ else
   fi
 fi
 
-# 4. Repo handling: ship policy (kept if present) and the agent guard hook in Claude Code's user settings.
+# 4. Repo handling: ship policy (kept if present) and the profile's guard.
 conf="$HOME/.config/business-ai"; mkdir -p "$conf"
 [ -f "$conf/ship-policy" ] || cp "$here/template/ship-policy" "$conf/ship-policy"
 echo "ship: policy in $conf/ship-policy"
-if [ "$hook" = 1 ]; then
+if [ "$hook" = 1 ] && [ "$guard" = claude ]; then
   share="$HOME/.local/share/business-ai"; mkdir -p "$share"; install -m 755 "$here/hooks/guard-git.ts" "$share/"
   # register.ts switches an earlier entry for the Python guard to the TypeScript one; then the old file can go.
   node "$here/hooks/register.ts" "$HOME/.claude/settings.json" "$share/guard-git.ts"
@@ -149,6 +163,19 @@ if [ "$hook" = 1 ]; then
     else
       node "$here/hooks/register-opencode.ts" "$HOME/.config/opencode/opencode.json" || true
     fi
+  elif [ "$name" = opencode ]; then
+    echo "opencode: not found, so its deny rules were not added; install it and run setup again" >&2
   fi
+fi
+if [ -z "$skill" ]; then
+  cat <<MSG
+agent '$name' has no profile: no skill and no guard were installed. By hand:
+  Skill: point the agent's rules file at $vault/AGENTS.md, or copy $tr_dir/skill/SKILL.md into its skills
+         folder and replace {{VAULT_DIR}} with $vault
+  Guard: in the agent's own deny rules block: git push, gh pr create/merge/ready/close/reopen,
+         glab mr create/new/merge/accept/close/reopen, gh repo create/delete/edit, gh release create,
+         gh workflow run. Those changes go through ship.
+MSG
+  [ -n "$custom" ] || echo "  Brief: run setup again with --agent-cmd CMD (the agent's one-shot command that reads the prompt on stdin)."
 fi
 echo "done. Open $vault in Obsidian; agents start at Home.md."
