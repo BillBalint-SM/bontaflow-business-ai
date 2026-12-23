@@ -39,11 +39,16 @@ version manager upgrade), run setup again.
 
 ## Agents
 
-| Agent | Vault skill and rules | Push and merge guard | Daily brief (`--agent-cmd`) | Tested |
+`setup.sh --agent NAME` picks the profile: `claude` (default) or `opencode`. Both install the same skill and guard;
+`opencode` only changes the daily brief's default command. Any other name installs the vault, the scripts and the
+timers, no skill and no guard, and prints the manual steps; its daily brief fails with a notice until you give
+`--agent-cmd`. Like `--lang`, give `--agent` again on every rerun. `--agent-cmd` overrides the profile's brief command.
+
+| Agent | Vault skill and rules | Push and merge guard | Daily brief (default command) | Tested |
 | --- | --- | --- | --- | --- |
-| Claude Code | `~/.claude/skills/business-vault` | PreToolUse hook in `~/.claude/settings.json` | `claude -p` (default) | hook and brief: real run (2026-12-17/18) |
-| OpenCode | reads `~/.claude/skills` and the vault's `AGENTS.md` itself | deny rules in `~/.config/opencode/opencode.json` (added when `opencode` is installed) | `'opencode run "$(cat)"'` | deny rules (`git push`, `git -C dir push`, global and project config) and brief: real run |
-| Others (Codex, Gemini CLI, Cursor, Copilot CLI) | point the agent's rules file at the vault's `AGENTS.md`, or copy the skill into its skills folder | none installed: set the agent's own deny rules for `git push` and `gh pr` by hand | the agent's one-shot command that reads the prompt on stdin | no |
+| Claude Code | `~/.claude/skills/business-vault` | PreToolUse hook in `~/.claude/settings.json` | `claude -p` (`--agent claude`, default) | hook and brief: real run (2026-12-17/18), hook again 2026-12-24 |
+| OpenCode | reads `~/.claude/skills` and the vault's `AGENTS.md` itself | deny rules in `~/.config/opencode/opencode.json` (added when `opencode` is installed) | `opencode run "$(cat)"` (`--agent opencode`) | deny rules (`git push`, `git -C dir push`, global and project config) and brief: real run; `git push` again 2026-12-24 |
+| Others (Codex, Gemini CLI, Cursor, Copilot CLI) | point the agent's rules file at the vault's `AGENTS.md`, or copy the skill into its skills folder | none installed: set the agent's own deny rules for `git push` and `gh pr` by hand | none: set `--agent-cmd` to the agent's one-shot command that reads the prompt on stdin | no |
 
 ## Setup
 

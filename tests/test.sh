@@ -93,6 +93,28 @@ echo m > "$L/Work/m.md"; VAULT_DIR="$L" "$S" 2>/dev/null; ok "sync to a remote a
 git -C "$E" ls-tree -r --name-only main | grep -qx Work/m.md; ok "sync to an empty remote: pushed" $?
 echo m2 >> "$L/Work/m.md"; VAULT_DIR="$L" "$S" 2>/dev/null; ok "sync again (now tracked): exit 0" $?
 [ "$(git -C "$E" rev-parse main)" = "$(git -C "$L" rev-parse HEAD)" ]; ok "sync again: remote up to date" $?
+# Agent profiles: --agent claude and opencode write what the plain install writes. Same paths each time, then compared.
+printf '#!/bin/sh\n' > "$T/bin/opencode"; chmod +x "$T/bin/opencode"
+profile() { # NAME SETUP_ARGS...: install into a fixed throwaway HOME, keep its files under NAME
+  local n=$1; shift; rm -rf "$T/pr"; mkdir -p "$T/pr/home"
+  HOME=$T/pr/home "$R/setup.sh" --vault "$T/pr/v" --no-timer "$@" >"$T/$n.out" 2>&1 || return 1
+  find "$T/pr" -name .git -prune -o -type f -print | sort | while read -r f; do echo "=== $f"; cat "$f"; done > "$T/$n.files"
+}
+profile plain && profile claude --agent claude && cmp -s "$T/plain.files" "$T/claude.files"; ok "agent claude: same files as the default install" $?
+profile oldoc --agent-cmd 'opencode run "$(cat)"' && profile oc --agent opencode && cmp -s "$T/oldoc.files" "$T/oc.files"; ok "agent opencode: same files as today's OpenCode install, brief command included" $?
+profile own --agent opencode --agent-cmd 'claude -p' && cmp -s "$T/plain.files" "$T/own.files"; ok "agent opencode: an explicit --agent-cmd wins" $?
+rm "$T/bin/opencode"
+# Only checkable where no real opencode is installed (CI).
+command -v opencode >/dev/null || { profile nobin --agent opencode && grep -q 'deny rules were not added' "$T/nobin.out"; ok "agent opencode without opencode: says the deny rules are missing" $?; }
+profile other --agent zed; ok "agent unknown: exit 0" $?
+UH=$T/pr/home
+[ -f "$T/pr/v/Home.md" ] && [ -f "$UH/.config/systemd/user/vault-sync.timer" ] && [ -x "$UH/.local/bin/ship" ]; ok "agent unknown: vault, timers and scripts installed" $?
+[ ! -e "$UH/.claude" ] && [ ! -e "$UH/.config/opencode" ] && [ ! -e "$UH/.local/share/business-ai" ]; ok "agent unknown: no skill and no guard written" $?
+grep -qF "template/skill/SKILL.md" "$T/other.out" && grep -qF "git push" "$T/other.out" && grep -qF -- "--agent-cmd" "$T/other.out"; ok "agent unknown: prints the skill, guard and brief steps" $?
+! (VAULT_DIR="$T/pr/v" AGENT_CMD="$(sed -n 's/^Environment="AGENT_CMD=\(.*\)"$/\1/p' "$UH/.config/systemd/user/vault-brief.service" | sed 's/\\"/"/g')" "$UH/.local/bin/vault-brief" 2>"$T/brief.err") && grep -q -- '--agent-cmd' "$T/brief.err"; ok "agent unknown: the brief fails and says to set --agent-cmd (no other agent runs)" $?
+! grep -qF 'PATH=.:' "$UH/.config/systemd/user/vault-brief.service"; ok "agent unknown: no relative folder on the brief PATH" $?
+"$R/setup.sh" --help | grep -q -- '--agent NAME'; ok "help: lists --agent" $?
+
 # Hungarian skeleton: same files and link targets as English, links resolve, no English template line left.
 HH=$T/hh; mkdir "$HH"; HUV="$T/hu vault"
 ! HOME=$HH "$R/setup.sh" --vault "$HUV" --lang de --no-timer --no-hook >/dev/null 2>&1 && [ ! -e "$HUV" ]; ok "lang: unknown language refused before anything is written" $?

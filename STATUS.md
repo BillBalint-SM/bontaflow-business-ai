@@ -7,8 +7,9 @@
 - Repo handling: `ship` with a per-repo auto-merge policy and a `.ship-check` gate; the agent guard blocks a direct
   push, pull request, merge and repo change.
 - Daily brief at 07:00 (`vault-brief`), for any agent with a one-shot command, pinned to the vault folder.
+- Agent profiles: `setup.sh --agent claude|opencode`; another name installs vault and timers and prints the manual steps.
 - Agents: Claude Code and OpenCode checked in real runs (the guard blocked a real push, and let it through without the
-  guard; the brief ran from the systemd unit). Codex, Gemini CLI, Cursor and Copilot CLI: manual steps in the README,
+  guard; the brief ran from the systemd unit; guards rechecked 2026-12-24 on the profile installs). Codex, Gemini CLI, Cursor and Copilot CLI: manual steps in the README,
   untested.
 
 Runtime: the hook, link check and setup helpers are TypeScript run by Node 22.18 or later (23.6+ on the 23 line).
@@ -18,5 +19,5 @@ under the real user systemd; `tests/test-launchd.sh` the same under launchd (mac
 
 ## Open
 
-1. Installers and real-run checks for Codex, Gemini CLI, Cursor and Copilot CLI.
+1. Profiles and real-run checks for Codex, Gemini CLI, Cursor and Copilot CLI.
 2. A real WSL2 run (the WSL checks run with a faked platform).
